@@ -28,24 +28,44 @@ WAV, M4A, MP3, FLAC, OGG
 
 ## 安装
 
-### 方式一：从源码构建
+### 使用 uv（推荐）
+
+```bash
+# 安装 uv（如果没有）
+curl -LsSf https://astral.sh/uv/install.sh | sh
+
+# 克隆项目
+cd macos-asr
+
+# 安装依赖
+uv sync
+
+# 运行应用
+uv run python -m voicemlx
+
+# 或激活虚拟环境后运行
+source .venv/bin/activate
+python -m voicemlx
+```
+
+### 使用 pip
 
 ```bash
 # 克隆项目
 cd macos-asr
 
 # 安装依赖
-pip install pyside6 soundfile numpy huggingface-hub sentencepiece
+pip install -r requirements.txt
 
 # 运行应用
 python -m voicemlx
 ```
 
-### 方式二：打包为 macOS 应用
+### 打包为 macOS 应用
 
 ```bash
 # 安装 briefcase
-pip install briefcase
+uv add briefcase
 
 # 本地开发模式
 briefcase dev
