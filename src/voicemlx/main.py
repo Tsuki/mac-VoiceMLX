@@ -10,7 +10,6 @@ def main() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName("VoiceMLX")
     app.setApplicationVersion("0.1.0")
-    app.setAttribute(Qt.ApplicationAttribute.AA_UseHighDpiPixmaps)
 
     window = MainWindow()
     window.show()

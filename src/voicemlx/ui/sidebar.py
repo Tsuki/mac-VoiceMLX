@@ -3,17 +3,22 @@ from enum import Enum
 from pathlib import Path
 
 from PySide6.QtWidgets import (
-    QWidget, QVBoxLayout, QLabel, QPushButton,
+    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QRadioButton, QButtonGroup, QProgressBar, QComboBox,
-    QGroupBox, QFrame
+    QFrame
 )
 from PySide6.QtCore import Signal, Qt
+from PySide6.QtGui import QPainter, QPainterPath
 
 from voicemlx.ui.styles import (
-    COLOR_PRIMARY, COLOR_SUCCESS, COLOR_WARNING, COLOR_ERROR,
-    COLOR_SURFACE, COLOR_BORDER, COLOR_TEXT_PRIMARY, COLOR_TEXT_SECONDARY,
-    font_title, font_body, font_caption, SPACING_MEDIUM, SPACING_SMALL,
-    BUTTON_HEIGHT
+    COLOR_PRIMARY, COLOR_PRIMARY_LIGHT, COLOR_PRIMARY_PRESSED,
+    COLOR_SUCCESS, COLOR_WARNING, COLOR_ERROR,
+    COLOR_SURFACE, COLOR_SURFACE_LIFTED, COLOR_BORDER, COLOR_BORDER_LIGHT,
+    COLOR_TEXT_PRIMARY, COLOR_TEXT_SECONDARY, COLOR_TEXT_TERTIARY,
+    font_title, font_heading, font_body, font_caption, font_small,
+    SPACING_MEDIUM, SPACING_SMALL, SPACING_LARGE, SPACING_XL,
+    BUTTON_HEIGHT, RADIUS_MEDIUM, RADIUS_SMALL,
+    SHADOW_CARD
 )
 
 
@@ -30,21 +35,21 @@ AVAILABLE_MODELS = {
         "repo": "mlx-community/Qwen3-ASR-0.6B-4bit",
         "size_mb": 400,
         "ram_gb": 6,
-        "target": "8GB Mac / 快速原型",
+        "target": "8GB Mac",
         "default": False,
     },
     "qwen3-asr-1.7b-4bit": {
         "repo": "mlx-community/Qwen3-ASR-1.7B-4bit",
         "size_mb": 1000,
         "ram_gb": 12,
-        "target": "16GB Mac / 生产环境",
+        "target": "16GB Mac",
         "default": True,
     },
 }
 
 LANGUAGE_OPTIONS = [
     ("自动检测", "auto"),
-    ("粤语 (香港/广东)", "yue"),
+    ("粤语", "yue"),
     ("中文普通话", "zh"),
     ("English", "en"),
     ("日本語", "ja"),
@@ -53,13 +58,12 @@ LANGUAGE_OPTIONS = [
 
 
 class Sidebar(QWidget):
-    # 信号
-    model_selection_changed = Signal(str)  # model_key
-    language_changed = Signal(str)  # language_code
-    transcription_requested = Signal(str, str)  # file_path, language
-    download_requested = Signal(str)  # model_key
+    model_selection_changed = Signal(str)
+    language_changed = Signal(str)
+    transcription_requested = Signal(str, str)
+    download_requested = Signal(str)
     cancel_download_requested = Signal()
-    load_model_requested = Signal(str)  # model_key
+    load_model_requested = Signal(str)
 
     def __init__(self) -> None:
         super().__init__()
@@ -72,67 +76,110 @@ class Sidebar(QWidget):
 
     def _setup_ui(self) -> None:
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(16, 20, 16, 20)
+        layout.setContentsMargins(SPACING_LARGE, SPACING_XL, SPACING_LARGE, SPACING_LARGE)
         layout.setSpacing(SPACING_MEDIUM)
 
-        # 标题
-        title = QLabel("VoiceMLX")
-        title.setFont(font_title())
-        title.setStyleSheet(f"color: {COLOR_TEXT_PRIMARY.name()};")
-        layout.addWidget(title)
+        # Logo区域
+        self._create_header(layout)
 
-        # 模型选择
-        layout.addWidget(self._create_model_group())
+        # 模型选择卡片
+        self._create_model_card(layout)
 
         # 下载进度
         self._progress_bar = QProgressBar()
         self._progress_bar.setVisible(False)
-        self._progress_bar.setTextVisible(False)
-        self._progress_bar.setFixedHeight(4)
+        self._progress_bar.setFixedHeight(3)
+        self._progress_bar.setStyleSheet(f"""
+            QProgressBar {{
+                background-color: {COLOR_SURFACE.name()};
+                border: none;
+                border-radius: 2px;
+            }}
+            QProgressBar::chunk {{
+                background-color: {COLOR_PRIMARY.name()};
+                border-radius: 2px;
+            }}
+        """)
         layout.addWidget(self._progress_bar)
 
-        # 存储信息
-        layout.addWidget(self._create_storage_info())
-
-        # 语言选择
-        layout.addWidget(self._create_language_group())
+        # 语言选择卡片
+        self._create_language_card(layout)
 
         layout.addStretch()
 
         # 状态标签
         self._status_label = QLabel()
         self._status_label.setFont(font_caption())
-        self._status_label.setStyleSheet(f"color: {COLOR_TEXT_SECONDARY.name()};")
+        self._status_label.setStyleSheet(f"color: {COLOR_TEXT_TERTIARY.name()};")
+        self._status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self._status_label)
 
-    def _create_model_group(self) -> QGroupBox:
-        group = QGroupBox("模型选择")
-        group.setStyleSheet(f"""
-            QGroupBox {{
-                font-weight: 500;
-                border: 1px solid {COLOR_BORDER.name()};
-                border-radius: 8px;
-                margin-top: 8px;
+    def _create_header(self, parent_layout: QVBoxLayout) -> None:
+        header = QWidget()
+        header_layout = QVBoxLayout(header)
+        header_layout.setSpacing(2)
+
+        title = QLabel("VoiceMLX")
+        title.setFont(font_heading())
+        title.setStyleSheet(f"color: {COLOR_TEXT_PRIMARY.name()}; font-weight: 600;")
+        header_layout.addWidget(title)
+
+        subtitle = QLabel("本地离线语音转录")
+        subtitle.setFont(font_caption())
+        subtitle.setStyleSheet(f"color: {COLOR_TEXT_TERTIARY.name()};")
+        header_layout.addWidget(subtitle)
+
+        parent_layout.addWidget(header)
+
+    def _create_card(self, title: str) -> tuple[QFrame, QVBoxLayout]:
+        card = QFrame()
+        card.setStyleSheet(f"""
+            QFrame {{
                 background-color: {COLOR_SURFACE.name()};
-            }}
-            QGroupBox::title {{
-                subcontrol-origin: margin;
-                left: 8px;
-                padding: 0 4px;
+                border: 1px solid {COLOR_BORDER.name()};
+                border-radius: {RADIUS_MEDIUM}px;
             }}
         """)
-        layout = QVBoxLayout(group)
-        layout.setSpacing(4)
+        layout = QVBoxLayout(card)
+        layout.setSpacing(SPACING_SMALL)
+
+        title_label = QLabel(title)
+        title_label.setFont(font_caption())
+        title_label.setStyleSheet(f"color: {COLOR_TEXT_TERTIARY.name()}; text-transform: uppercase; letter-spacing: 0.5px;")
+        layout.addWidget(title_label)
+
+        return card, layout
+
+    def _create_model_card(self, parent_layout: QVBoxLayout) -> None:
+        card, layout = self._create_card("模型")
 
         self._model_group = QButtonGroup()
 
         for key, info in AVAILABLE_MODELS.items():
             self._model_states[key] = ModelState.NOT_DOWNLOADED
 
-            btn = QRadioButton(f"{key.split('-')[2].upper()} ({info['size_mb']}MB)")
-            btn.setFont(font_body())
+            btn = QRadioButton()
             btn.setProperty("model_key", key)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.setStyleSheet(f"""
+                QRadioButton {{
+                    spacing: {SPACING_SMALL}px;
+                }}
+                QRadioButton::indicator {{
+                    width: 18px;
+                    height: 18px;
+                    border-radius: 9px;
+                    border: 2px solid {COLOR_BORDER_LIGHT.name()};
+                    background-color: transparent;
+                }}
+                QRadioButton::indicator:checked {{
+                    border: 2px solid {COLOR_PRIMARY.name()};
+                    background-color: {COLOR_PRIMARY.name()};
+                }}
+                QRadioButton::indicator:hover {{
+                    border-color: {COLOR_PRIMARY.name()};
+                }}
+            """)
 
             if info["default"]:
                 btn.setChecked(True)
@@ -142,64 +189,101 @@ class Sidebar(QWidget):
                 lambda checked, k=key: self._on_model_toggled(k, checked)
             )
             self._model_group.addButton(btn)
-            layout.addWidget(btn)
 
-            # 目标说明
+            # 模型信息行
+            model_row = QWidget()
+            row_layout = QHBoxLayout(model_row)
+            row_layout.setContentsMargins(0, 4, 0, 4)
+            row_layout.setSpacing(SPACING_SMALL)
+
+            btn_container = QWidget()
+            btn_layout = QVBoxLayout(btn_container)
+            btn_layout.setContentsMargins(0, 0, 0, 0)
+            btn_layout.addWidget(btn)
+
+            size_label = QLabel(f"{info['size_mb']}MB")
+            size_label.setFont(font_caption())
+            size_label.setStyleSheet(f"color: {COLOR_TEXT_TERTIARY.name()};")
+
+            ram_label = QLabel(f"RAM {info['ram_gb']}GB")
+            ram_label.setFont(font_caption())
+            ram_label.setStyleSheet(f"color: {COLOR_TEXT_TERTIARY.name()};")
+
             target_label = QLabel(info["target"])
             target_label.setFont(font_caption())
             target_label.setStyleSheet(f"color: {COLOR_TEXT_SECONDARY.name()};")
-            layout.addWidget(target_label)
+
+            row_layout.addWidget(btn_container)
+            row_layout.addWidget(target_label)
+            row_layout.addStretch()
+            row_layout.addWidget(size_label)
+            row_layout.addWidget(ram_label)
+
+            layout.addWidget(model_row)
 
         # 操作按钮
-        self._model_action_btn = QPushButton("下载")
+        self._model_action_btn = QPushButton("下载模型")
         self._model_action_btn.setFixedHeight(BUTTON_HEIGHT)
         self._model_action_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._model_action_btn.setStyleSheet(f"""
+            QPushButton {{
+                background-color: {COLOR_PRIMARY.name()};
+                color: {COLOR_TEXT_PRIMARY.name()};
+                border: none;
+                border-radius: {RADIUS_SMALL}px;
+                font-weight: 500;
+            }}
+            QPushButton:hover {{
+                background-color: {COLOR_PRIMARY_LIGHT.name()};
+            }}
+            QPushButton:pressed {{
+                background-color: {COLOR_PRIMARY_PRESSED.name()};
+            }}
+            QPushButton:disabled {{
+                background-color: {COLOR_SURFACE_LIFTED.name()};
+                color: {COLOR_TEXT_TERTIARY.name()};
+            }}
+        """)
         self._model_action_btn.clicked.connect(self._on_action_clicked)
         layout.addWidget(self._model_action_btn)
 
-        return group
+        parent_layout.addWidget(card)
 
-    def _create_storage_info(self) -> QWidget:
-        frame = QFrame()
-        frame.setStyleSheet(f"""
-            background-color: {COLOR_SURFACE.name()};
-            border: 1px solid {COLOR_BORDER.name()};
-            border-radius: 8px;
-            padding: 8px;
-        """)
-        layout = QVBoxLayout(frame)
-        layout.setContentsMargins(12, 8, 12, 8)
-
-        self._storage_label = QLabel("已用空间: 计算中...")
-        self._storage_label.setFont(font_caption())
-        self._storage_label.setStyleSheet(f"color: {COLOR_TEXT_SECONDARY.name()};")
-        layout.addWidget(self._storage_label)
-
-        return frame
-
-    def _create_language_group(self) -> QGroupBox:
-        group = QGroupBox("语言")
-        group.setStyleSheet(f"""
-            QGroupBox {{
-                font-weight: 500;
-                border: 1px solid {COLOR_BORDER.name()};
-                border-radius: 8px;
-                margin-top: 8px;
-                background-color: {COLOR_SURFACE.name()};
-            }}
-            QGroupBox::title {{
-                subcontrol-origin: margin;
-                left: 8px;
-                padding: 0 4px;
-            }}
-        """)
-
-        layout = QVBoxLayout(group)
-        layout.setContentsMargins(12, 16, 12, 12)
+    def _create_language_card(self, parent_layout: QVBoxLayout) -> None:
+        card, layout = self._create_card("语言")
 
         self._language_combo = QComboBox()
         self._language_combo.setFont(font_body())
         self._language_combo.setFixedHeight(BUTTON_HEIGHT)
+        self._language_combo.setStyleSheet(f"""
+            QComboBox {{
+                background-color: {COLOR_SURFACE_LIFTED.name()};
+                border: 1px solid {COLOR_BORDER.name()};
+                border-radius: {RADIUS_SMALL}px;
+                padding: 0 12px;
+                color: {COLOR_TEXT_PRIMARY.name()};
+            }}
+            QComboBox:hover {{
+                border-color: {COLOR_BORDER_LIGHT.name()};
+            }}
+            QComboBox::dropDown {{
+                border: none;
+                width: 30px;
+            }}
+            QComboBox::downArrow {{
+                image: none;
+                border-left: 5px solid transparent;
+                border-right: 5px solid transparent;
+                border-top: 5px solid {COLOR_TEXT_SECONDARY.name()};
+                margin-right: 10px;
+            }}
+            QComboBox QAbstractItemView {{
+                background-color: {COLOR_SURFACE.name()};
+                border: 1px solid {COLOR_BORDER.name()};
+                selection-background-color: {COLOR_PRIMARY.name()};
+                color: {COLOR_TEXT_PRIMARY.name()};
+            }}
+        """)
         for label, value in LANGUAGE_OPTIONS:
             self._language_combo.addItem(label, value)
 
@@ -208,7 +292,7 @@ class Sidebar(QWidget):
         )
         layout.addWidget(self._language_combo)
 
-        return group
+        parent_layout.addWidget(card)
 
     def _on_model_toggled(self, key: str, checked: bool) -> None:
         if checked:
@@ -250,7 +334,7 @@ class Sidebar(QWidget):
             btn.setEnabled(True)
             self._progress_bar.setVisible(True)
         elif state == ModelState.DOWNLOADED_NOT_LOADED:
-            btn.setText("加载")
+            btn.setText("加载模型")
             btn.setEnabled(True)
             self._progress_bar.setVisible(False)
         elif state == ModelState.LOADING:
@@ -258,7 +342,7 @@ class Sidebar(QWidget):
             btn.setEnabled(False)
             self._progress_bar.setVisible(True)
         elif state == ModelState.LOADED:
-            btn.setText("当前使用 ✓")
+            btn.setText("已加载 ✓")
             btn.setEnabled(False)
             self._progress_bar.setVisible(False)
 
@@ -271,7 +355,7 @@ class Sidebar(QWidget):
         self._update_action_button()
 
     def set_storage_info(self, used_mb: float) -> None:
-        self._storage_label.setText(f"已用空间: {used_mb:.1f} MB")
+        self._status_label.setText(f"已用空间: {used_mb:.1f} MB")
 
     def handle_file_selected(self, file_path: str) -> None:
         self._status_label.setText(f"已选择: {Path(file_path).name}")

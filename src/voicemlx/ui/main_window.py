@@ -1,11 +1,14 @@
 """VoiceMLX 主窗口"""
-from PySide6.QtWidgets import QMainWindow, QHBoxLayout, QWidget
+from PySide6.QtWidgets import QMainWindow, QHBoxLayout, QWidget, QFrame
 from PySide6.QtCore import QTimer
 
 from voicemlx.ui.sidebar import Sidebar
 from voicemlx.ui.drop_zone import DropZone
 from voicemlx.ui.result_view import ResultView
-from voicemlx.ui.styles import SIDEBAR_WIDTH, COLOR_BACKGROUND
+from voicemlx.ui.styles import (
+    SIDEBAR_WIDTH, COLOR_WINDOW_BG, COLOR_SIDEBAR_BG, COLOR_SURFACE,
+    SPACING_MEDIUM
+)
 from voicemlx.worker.transcription_worker import TranscriptionWorker
 
 
@@ -13,8 +16,8 @@ class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
         self.setWindowTitle("VoiceMLX")
-        self.setMinimumSize(900, 600)
-        self.setStyleSheet(f"background-color: {COLOR_BACKGROUND.name()};")
+        self.setMinimumSize(1000, 650)
+        self.setStyleSheet(f"background-color: {COLOR_WINDOW_BG.name()};")
 
         self._worker: TranscriptionWorker | None = None
         self._current_file: str | None = None
@@ -32,6 +35,7 @@ class MainWindow(QMainWindow):
         # 左侧边栏
         self.sidebar = Sidebar()
         self.sidebar.setFixedWidth(SIDEBAR_WIDTH)
+        self.sidebar.setStyleSheet(f"background-color: {COLOR_SIDEBAR_BG.name()};")
         layout.addWidget(self.sidebar)
 
         # 右侧内容区
