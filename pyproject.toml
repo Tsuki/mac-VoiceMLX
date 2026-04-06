@@ -16,12 +16,16 @@ dependencies = [
     "sentencepiece>=0.2.0",
 ]
 
+[tool.briefcase]
+project_name = "VoiceMLX"
+bundle = "com.voicemlx"
+
 [tool.briefcase.app.voicemlx]
 formal_name = "VoiceMLX"
 name = "voicemlx"
-bundle = "com.voicemlx"
 icon = "src/voicemlx/resources/icon"
 sources = ["src/voicemlx"]
+license = {file = "LICENSE"}
 
 [tool.briefcase.app.voicemlx.macOS]
 requires = [
