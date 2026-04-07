@@ -1,6 +1,8 @@
 """VoiceMLX ASR 推理引擎"""
 from pathlib import Path
 from typing import Optional, Callable, Any
+import re
+import tempfile, os
 
 import numpy as np
 import soundfile as sf
@@ -16,6 +18,90 @@ LANGUAGE_MAP = {
     "ja": "ja",
     "ko": "ko",
 }
+
+
+def _timestr_to_ms(t: str) -> int:
+    """00:00:00,000 -> ms"""
+    parts = t.replace(",", ":").split(":")
+    h, m, s, ms = int(parts[0]), int(parts[1]), int(parts[2]), int(parts[3])
+    return (h * 3600 + m * 60 + s) * 1000 + ms
+
+
+def _ms_to_timestr(ms: int) -> str:
+    """ms -> 00:00:00,000"""
+    ms = max(0, ms)
+    h = ms // 3600000
+    m = (ms % 3600000) // 60000
+    s = (ms % 60000) // 1000
+    ms = ms % 1000
+    return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
+
+
+def _merge_srt_by_sentence(srt_content: str) -> str:
+    """将 SRT 片段按自然断句合并，句号/问号/感叹号处切分
+
+    Args:
+        srt_content: 原始 SRT 内容（按固定 chunk 输出）
+        max_sentence_ms: 单句最大时长 (ms)，超过强制切分
+
+    Returns:
+        合并后的 SRT 内容
+    """
+    SENTENCE_END = re.compile(r'[。！？；\?!;]')
+    MAX_SENTENCE_MS = 6000
+
+    blocks = re.split(r'\n\n+', srt_content.strip())
+    segments = []
+
+    for block in blocks:
+        lines = block.strip().split('\n')
+        if len(lines) < 3:
+            continue
+        time_match = re.match(
+            r'(\d{2}:\d{2}:\d{2},\d{3})\s*-->\s*(\d{2}:\d{2}:\d{2},\d{3})',
+            lines[1],
+        )
+        if not time_match:
+            continue
+        start, end = time_match.groups()
+        text = '\n'.join(lines[2:])
+        segments.append({"start": start, "end": end, "text": text})
+
+    if not segments:
+        return srt_content
+
+    merged = []
+    buffer = []
+    buf_start, buf_end = None, None
+
+    for seg in segments:
+        buffer.append(seg["text"])
+        if buf_start is None:
+            buf_start = seg["start"]
+        buf_end = seg["end"]
+
+        current_text = "".join(buffer)
+        end_ms = _timestr_to_ms(buf_end)
+        start_ms = _timestr_to_ms(buf_start)
+
+        has_sentence_end = SENTENCE_END.search(current_text) is not None
+        is_too_long = (end_ms - start_ms) > MAX_SENTENCE_MS
+
+        if has_sentence_end or is_too_long:
+            merged.append({"text": current_text, "start": buf_start, "end": buf_end})
+            buffer = []
+            buf_start, buf_end = None, None
+
+    # 剩余内容
+    if buffer:
+        merged.append({"text": "".join(buffer), "start": buf_start, "end": buf_end})
+
+    # 生成 SRT
+    lines = []
+    for i, seg in enumerate(merged, 1):
+        lines.append(f"{i}\n{seg['start']} --> {seg['end']}\n{seg['text']}\n")
+
+    return "\n".join(lines)
 
 
 class ASREngine:
@@ -124,13 +210,14 @@ class ASREngine:
         # SRT/VTT 需要额外处理
         if output_format == "srt" and result.segments:
             from mlx_qwen3_asr.writers import write_srt
-            import tempfile as temp_lib
-            with temp_lib.NamedTemporaryFile(mode="w", suffix=".srt", delete=False) as f:
+            with tempfile.NamedTemporaryFile(mode="w", suffix=".srt", delete=False) as f:
                 srt_path = f.name
             write_srt(result, srt_path)
             with open(srt_path) as f:
-                output["srt"] = f.read()
+                raw_srt = f.read()
             os.unlink(srt_path)
+            # 按自然断句合并
+            output["srt"] = _merge_srt_by_sentence(raw_srt)
             output["text"] = output["srt"]
 
         if completion_callback:
