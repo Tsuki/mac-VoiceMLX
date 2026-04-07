@@ -480,7 +480,7 @@ class ASREngine:
             return_timestamps = output_format in ("srt", "vtt")
 
             # 包装 progress_callback 适配 mlx_qwen3_asr
-            def on_progress(progress: float, message: str) -> None:
+            def on_progress(progress: float, message: str = "") -> None:
                 if progress_callback:
                     progress_callback(progress, message)
 
