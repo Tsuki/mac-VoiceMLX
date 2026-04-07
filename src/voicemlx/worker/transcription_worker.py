@@ -52,9 +52,9 @@ class TranscriptionWorker(QThread):
 
         try:
             # 1. 检查模型
-            self.progress_changed.emit("检查模型...")
+            self.progress_changed.emit(0.0, "检查模型...")
             if not self._model_hub.is_available(self._model_key):
-                self.progress_changed.emit("请先下载模型")
+                self.progress_changed.emit(0.0, "请先下载模型")
                 self.transcription_finished.emit({
                     "error": True,
                     "message": "模型未下载"
@@ -62,7 +62,7 @@ class TranscriptionWorker(QThread):
                 return
 
             # 2. 加载模型
-            self.progress_changed.emit("加载模型...")
+            self.progress_changed.emit(0.0, "加载模型...")
             model_path = self._model_hub.get_model_path(self._model_key)
 
             _load_ok = False
@@ -88,7 +88,7 @@ class TranscriptionWorker(QThread):
                 return
 
             # 3. 预处理音频
-            self.progress_changed.emit("处理音频...")
+            self.progress_changed.emit(0.0, "处理音频...")
             audio_path = Path(self._file_path)
             is_valid, error_msg = self._audio_processor.validate_file(audio_path)
             if not is_valid:

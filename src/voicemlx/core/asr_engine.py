@@ -56,23 +56,26 @@ def _split_text_by_sentence(text: str, max_chars: int = 20) -> list[str]:
     if not text:
         return []
 
-    SENTENCE_END = re.compile(r'[。！？；\?!;]')
-    CLAUSE_SEP = re.compile(r'[，、]')
+    SENTENCE_END = frozenset('。！？；?!;')
+    CLAUSE_SEP = frozenset('，、')
 
     # 第一轮：按句末标点初步切分
-    parts = SENTENCE_END.split(text)
     sentences = []
     current = ""
+    i = 0
 
-    for part in parts:
-        if not part:
-            continue
-        if SENTENCE_END.match(part):
-            current += part
+    while i < len(text):
+        char = text[i]
+        if char in SENTENCE_END:
+            current += char
             sentences.append(current.strip())
             current = ""
+        elif char in CLAUSE_SEP and len(current) > 0:
+            # 意群分隔符，保留在当前片段
+            current += char
         else:
-            current += part
+            current += char
+        i += 1
 
     if current.strip():
         sentences.append(current.strip())
@@ -84,20 +87,29 @@ def _split_text_by_sentence(text: str, max_chars: int = 20) -> list[str]:
             result.append(sent)
         else:
             # 按逗号/顿号切分
-            sub_parts = CLAUSE_SEP.split(sent)
             buffer = ""
+            i = 0
 
-            for sub in sub_parts:
-                if len(buffer) + len(sub) <= max_chars:
-                    buffer += sub
+            while i < len(sent):
+                char = sent[i]
+                if char in CLAUSE_SEP:
+                    if buffer:
+                        result.append(buffer)
+                        buffer = ""
+                    buffer += char
+                elif len(buffer) + 1 <= max_chars:
+                    buffer += char
                 else:
                     if buffer:
                         result.append(buffer)
-                    # 强制切分：按字数截断剩余部分
-                    while len(sub) > max_chars:
-                        result.append(sub[:max_chars])
-                        sub = sub[max_chars:]
-                    buffer = sub
+                    # 强制切分：按字数截断
+                    while i < len(sent) and len(sent[i]) > 0:
+                        chunk = sent[i:i + max_chars]
+                        result.append(chunk)
+                        i += max_chars
+                    buffer = ""
+                    break
+                i += 1
 
             if buffer:
                 result.append(buffer)
