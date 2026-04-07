@@ -8,17 +8,10 @@ from PySide6.QtWidgets import (
     QFrame
 )
 from PySide6.QtCore import Signal, Qt
-from PySide6.QtGui import QPainter, QPainterPath
 
 from voicemlx.ui.styles import (
-    COLOR_PRIMARY, COLOR_PRIMARY_LIGHT, COLOR_PRIMARY_PRESSED,
-    COLOR_SUCCESS, COLOR_WARNING, COLOR_ERROR,
-    COLOR_SURFACE, COLOR_SURFACE_LIFTED, COLOR_BORDER, COLOR_BORDER_LIGHT,
-    COLOR_TEXT_PRIMARY, COLOR_TEXT_SECONDARY, COLOR_TEXT_TERTIARY,
-    font_title, font_heading, font_body, font_caption, font_small,
     SPACING_MEDIUM, SPACING_SMALL, SPACING_LARGE, SPACING_XL,
     BUTTON_HEIGHT, RADIUS_MEDIUM, RADIUS_SMALL,
-    SHADOW_CARD
 )
 
 
@@ -96,17 +89,6 @@ class Sidebar(QWidget):
         self._progress_bar = QProgressBar()
         self._progress_bar.setVisible(False)
         self._progress_bar.setFixedHeight(3)
-        self._progress_bar.setStyleSheet(f"""
-            QProgressBar {{
-                background-color: {COLOR_SURFACE.name()};
-                border: none;
-                border-radius: 2px;
-            }}
-            QProgressBar::chunk {{
-                background-color: {COLOR_PRIMARY.name()};
-                border-radius: 2px;
-            }}
-        """)
         layout.addWidget(self._progress_bar)
 
         # 语言选择卡片
@@ -116,8 +98,6 @@ class Sidebar(QWidget):
 
         # 状态标签
         self._status_label = QLabel()
-        self._status_label.setFont(font_caption())
-        self._status_label.setStyleSheet(f"color: {COLOR_TEXT_TERTIARY.name()};")
         self._status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self._status_label)
 
@@ -127,32 +107,23 @@ class Sidebar(QWidget):
         header_layout.setSpacing(2)
 
         title = QLabel("VoiceMLX")
-        title.setFont(font_heading())
-        title.setStyleSheet(f"color: {COLOR_TEXT_PRIMARY.name()}; font-weight: 600;")
+        title.setStyleSheet("font-size: 18px; font-weight: 600;")
         header_layout.addWidget(title)
 
         subtitle = QLabel("本地离线语音转录")
-        subtitle.setFont(font_caption())
-        subtitle.setStyleSheet(f"color: {COLOR_TEXT_TERTIARY.name()};")
+        subtitle.setStyleSheet("color: gray;")
         header_layout.addWidget(subtitle)
 
         parent_layout.addWidget(header)
 
     def _create_card(self, title: str) -> tuple[QFrame, QVBoxLayout]:
         card = QFrame()
-        card.setStyleSheet(f"""
-            QFrame {{
-                background-color: {COLOR_SURFACE.name()};
-                border: 1px solid {COLOR_BORDER.name()};
-                border-radius: {RADIUS_MEDIUM}px;
-            }}
-        """)
+        card.setFrameShape(QFrame.Shape.StyledPanel)
         layout = QVBoxLayout(card)
         layout.setSpacing(SPACING_SMALL)
 
         title_label = QLabel(title)
-        title_label.setFont(font_caption())
-        title_label.setStyleSheet(f"color: {COLOR_TEXT_TERTIARY.name()}; text-transform: uppercase; letter-spacing: 0.5px;")
+        title_label.setStyleSheet("text-transform: uppercase; font-size: 11px; letter-spacing: 0.5px;")
         layout.addWidget(title_label)
 
         return card, layout
@@ -168,25 +139,6 @@ class Sidebar(QWidget):
             btn = QRadioButton()
             btn.setProperty("model_key", key)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            btn.setStyleSheet(f"""
-                QRadioButton {{
-                    spacing: {SPACING_SMALL}px;
-                }}
-                QRadioButton::indicator {{
-                    width: 18px;
-                    height: 18px;
-                    border-radius: 9px;
-                    border: 2px solid {COLOR_BORDER_LIGHT.name()};
-                    background-color: transparent;
-                }}
-                QRadioButton::indicator:checked {{
-                    border: 2px solid {COLOR_PRIMARY.name()};
-                    background-color: {COLOR_PRIMARY.name()};
-                }}
-                QRadioButton::indicator:hover {{
-                    border-color: {COLOR_PRIMARY.name()};
-                }}
-            """)
 
             if info["default"]:
                 btn.setChecked(True)
@@ -209,16 +161,13 @@ class Sidebar(QWidget):
             btn_layout.addWidget(btn)
 
             size_label = QLabel(f"{info['size_mb']}MB")
-            size_label.setFont(font_caption())
-            size_label.setStyleSheet(f"color: {COLOR_TEXT_TERTIARY.name()};")
+            size_label.setStyleSheet("font-size: 11px; color: gray;")
 
             ram_label = QLabel(f"RAM {info['ram_gb']}GB")
-            ram_label.setFont(font_caption())
-            ram_label.setStyleSheet(f"color: {COLOR_TEXT_TERTIARY.name()};")
+            ram_label.setStyleSheet("font-size: 11px; color: gray;")
 
             target_label = QLabel(info["target"])
-            target_label.setFont(font_caption())
-            target_label.setStyleSheet(f"color: {COLOR_TEXT_SECONDARY.name()};")
+            target_label.setStyleSheet("font-size: 12px;")
 
             row_layout.addWidget(btn_container)
             row_layout.addWidget(target_label)
@@ -232,25 +181,6 @@ class Sidebar(QWidget):
         self._model_action_btn = QPushButton("下载模型")
         self._model_action_btn.setFixedHeight(BUTTON_HEIGHT)
         self._model_action_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._model_action_btn.setStyleSheet(f"""
-            QPushButton {{
-                background-color: {COLOR_PRIMARY.name()};
-                color: {COLOR_TEXT_PRIMARY.name()};
-                border: none;
-                border-radius: {RADIUS_SMALL}px;
-                font-weight: 500;
-            }}
-            QPushButton:hover {{
-                background-color: {COLOR_PRIMARY_LIGHT.name()};
-            }}
-            QPushButton:pressed {{
-                background-color: {COLOR_PRIMARY_PRESSED.name()};
-            }}
-            QPushButton:disabled {{
-                background-color: {COLOR_SURFACE_LIFTED.name()};
-                color: {COLOR_TEXT_TERTIARY.name()};
-            }}
-        """)
         self._model_action_btn.clicked.connect(self._on_action_clicked)
         layout.addWidget(self._model_action_btn)
 
@@ -260,37 +190,7 @@ class Sidebar(QWidget):
         card, layout = self._create_card("语言")
 
         self._language_combo = QComboBox()
-        self._language_combo.setFont(font_body())
         self._language_combo.setFixedHeight(BUTTON_HEIGHT)
-        self._language_combo.setStyleSheet(f"""
-            QComboBox {{
-                background-color: {COLOR_SURFACE_LIFTED.name()};
-                border: 1px solid {COLOR_BORDER.name()};
-                border-radius: {RADIUS_SMALL}px;
-                padding: 0 12px;
-                color: {COLOR_TEXT_PRIMARY.name()};
-            }}
-            QComboBox:hover {{
-                border-color: {COLOR_BORDER_LIGHT.name()};
-            }}
-            QComboBox::dropDown {{
-                border: none;
-                width: 30px;
-            }}
-            QComboBox::downArrow {{
-                image: none;
-                border-left: 5px solid transparent;
-                border-right: 5px solid transparent;
-                border-top: 5px solid {COLOR_TEXT_SECONDARY.name()};
-                margin-right: 10px;
-            }}
-            QComboBox QAbstractItemView {{
-                background-color: {COLOR_SURFACE.name()};
-                border: 1px solid {COLOR_BORDER.name()};
-                selection-background-color: {COLOR_PRIMARY.name()};
-                color: {COLOR_TEXT_PRIMARY.name()};
-            }}
-        """)
         for label, value in LANGUAGE_OPTIONS:
             self._language_combo.addItem(label, value)
 
@@ -298,51 +198,6 @@ class Sidebar(QWidget):
             lambda: self.language_changed.emit(self._selected_language)
         )
         layout.addWidget(self._language_combo)
-
-        parent_layout.addWidget(card)
-
-    def _create_output_format_card(self, parent_layout: QVBoxLayout) -> None:
-        card, layout = self._create_card("输出格式")
-
-        self._output_format_combo = QComboBox()
-        self._output_format_combo.setFont(font_body())
-        self._output_format_combo.setFixedHeight(BUTTON_HEIGHT)
-        self._output_format_combo.setStyleSheet(f"""
-            QComboBox {{
-                background-color: {COLOR_SURFACE_LIFTED.name()};
-                border: 1px solid {COLOR_BORDER.name()};
-                border-radius: {RADIUS_SMALL}px;
-                padding: 0 12px;
-                color: {COLOR_TEXT_PRIMARY.name()};
-            }}
-            QComboBox:hover {{
-                border-color: {COLOR_BORDER_LIGHT.name()};
-            }}
-            QComboBox::dropDown {{
-                border: none;
-                width: 30px;
-            }}
-            QComboBox::downArrow {{
-                image: none;
-                border-left: 5px solid transparent;
-                border-right: 5px solid transparent;
-                border-top: 5px solid {COLOR_TEXT_SECONDARY.name()};
-                margin-right: 10px;
-            }}
-            QComboBox QAbstractItemView {{
-                background-color: {COLOR_SURFACE.name()};
-                border: 1px solid {COLOR_BORDER.name()};
-                selection-background-color: {COLOR_PRIMARY.name()};
-                color: {COLOR_TEXT_PRIMARY.name()};
-            }}
-        """)
-        for label, value in OUTPUT_FORMAT_OPTIONS:
-            self._output_format_combo.addItem(label, value)
-
-        self._output_format_combo.currentIndexChanged.connect(
-            lambda: setattr(self, "_selected_output_format", self._output_format_combo.currentData())
-        )
-        layout.addWidget(self._output_format_combo)
 
         parent_layout.addWidget(card)
 

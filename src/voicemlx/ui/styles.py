@@ -1,31 +1,6 @@
-"""VoiceMLX UI 样式常量 - 现代 macOS Sonoma 风格"""
+"""VoiceMLX UI 样式常量 - 布局和尺寸"""
 from PySide6.QtCore import QSize
-from PySide6.QtGui import QColor, QFont, QIcon
-
-# Color Scheme - macOS Sonoma Inspired
-COLOR_PRIMARY = QColor("#007AFF")
-COLOR_PRIMARY_LIGHT = QColor("#0A84FF")
-COLOR_SUCCESS = QColor("#30D158")
-COLOR_WARNING = QColor("#FF9F0A")
-COLOR_ERROR = QColor("#FF453A")
-
-# Background layers
-COLOR_WINDOW_BG = QColor("#1C1C1E")        # Dark window background
-COLOR_SIDEBAR_BG = QColor("#2C2C2E")       # Sidebar dark
-COLOR_SURFACE = QColor("#2C2C2E")          # Card/panel surface
-COLOR_SURFACE_LIFTED = QColor("#3A3A3C")   # Elevated surface
-COLOR_BORDER = QColor("#48484A")           # Subtle border
-COLOR_BORDER_LIGHT = QColor("#636366")      # Visible border
-
-# Text colors
-COLOR_TEXT_PRIMARY = QColor("#FFFFFF")
-COLOR_TEXT_SECONDARY = QColor("#8E8E93")
-COLOR_TEXT_TERTIARY = QColor("#636366")
-
-# Interactive states
-COLOR_PRIMARY_HOVER = QColor("#0A84FF")
-COLOR_PRIMARY_PRESSED = QColor("#0056B3")
-COLOR_SURFACE_HOVER = QColor("#3A3A3C")
+from PySide6.QtGui import QFont
 
 # Typography
 FONT_FAMILY = "SF Pro Display, -apple-system, BlinkMacSystemFont, Segoe UI"
@@ -53,11 +28,6 @@ RADIUS_SMALL = 6
 RADIUS_MEDIUM = 10
 RADIUS_LARGE = 14
 RADIUS_XL = 18
-
-# Shadows
-SHADOW_SUBTLE = "0 1px 2px rgba(0,0,0,0.3)"
-SHADOW_CARD = "0 4px 12px rgba(0,0,0,0.25)"
-SHADOW_POPUP = "0 8px 32px rgba(0,0,0,0.4)"
 
 
 def font_title() -> QFont:
@@ -93,13 +63,3 @@ def font_small() -> QFont:
     f.setPixelSize(FONT_SIZE_SMALL)
     f.setWeight(QFont.Weight.Normal)
     return f
-
-
-def icon_microphone() -> QIcon:
-    """SF Symbol microphone.fill"""
-    return QIcon.fromTheme("audio-input-microphone", QIcon(":/icons/mic.svg"))
-
-
-def icon_folder() -> QIcon:
-    """SF Symbol folder.fill"""
-    return QIcon.fromTheme("folder", QIcon(":/icons/folder.svg"))
