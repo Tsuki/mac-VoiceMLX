@@ -537,9 +537,12 @@ class ASREngine:
             return_timestamps = output_format in ("srt", "vtt")
 
             # 包装 progress_callback 适配 mlx_qwen3_asr
-            def on_progress(progress: float, message: str = "") -> None:
+            def on_progress(progress_info: dict) -> None:
                 if progress_callback:
-                    progress_callback(progress, message)
+                    progress_callback(
+                        progress_info.get("progress", 0.0),
+                        progress_info.get("message", ""),
+                    )
 
             result = self._session.transcribe(
                 tmp.name,

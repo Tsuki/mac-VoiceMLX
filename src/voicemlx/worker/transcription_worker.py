@@ -1,6 +1,7 @@
 """VoiceMLX 转录后台线程"""
 from pathlib import Path
 
+import numpy as np
 from PySide6.QtCore import QThread, Signal
 
 from voicemlx.core.model_hub import ModelHub
@@ -22,18 +23,21 @@ class TranscriptionWorker(QThread):
         self._model_key: str | None = None
         self._file_path: str | None = None
         self._language: str = "auto"
+        self._output_format: str = "txt"
+        self._preview: bool = False
         self._is_cancelled: bool = False
 
         self._model_hub = ModelHub()
         self._audio_processor = AudioProcessor()
         self._asr_engine = ASREngine()
 
-    def configure(self, model_key: str, file_path: str, language: str, output_format: str = "txt") -> None:
+    def configure(self, model_key: str, file_path: str, language: str, output_format: str = "txt", preview: bool = False) -> None:
         """配置转录参数"""
         self._model_key = model_key
         self._file_path = file_path
         self._language = language
         self._output_format = output_format
+        self._preview = preview
 
     def cancel(self) -> None:
         """取消转录"""
@@ -98,14 +102,19 @@ class TranscriptionWorker(QThread):
                 })
                 return
 
-            audio = self._audio_processor.preprocess(audio_path)
+            audio = self._audio_processor.preprocess(audio_path, preview=self._preview)
 
             # 4. 执行转录
             self.transcription_started.emit()
             self.progress_changed.emit(0.0, "正在转录...")
 
             def transcription_callback(result: dict) -> None:
-                self.transcription_finished.emit(result)
+                # 转换 numpy 类型为 Python 原生类型，防止 PySide6 信号错误
+                clean_result = {
+                    k: (float(v) if isinstance(v, (np.floating, np.integer)) else v)
+                    for k, v in result.items()
+                }
+                self.transcription_finished.emit(clean_result)
 
             self._asr_engine.transcribe(
                 audio,

@@ -69,7 +69,8 @@ class Sidebar(QWidget):
         self._current_model: str | None = None
         self._model_states: dict[str, ModelState] = {}
         self._selected_language: str = "auto"
-        self._selected_output_format: str = "srt"
+        self._selected_output_format: str = "txt"
+        self._preview_enabled: bool = False
         self._download_progress: int = 0
 
         self._setup_ui()
@@ -88,11 +89,14 @@ class Sidebar(QWidget):
         # 下载进度
         self._progress_bar = QProgressBar()
         self._progress_bar.setVisible(False)
-        self._progress_bar.setFixedHeight(3)
+        self._progress_bar.setFixedHeight(12)
         layout.addWidget(self._progress_bar)
 
         # 语言选择卡片
         self._create_language_card(layout)
+
+        # 输出格式卡片
+        self._create_output_format_card(layout)
 
         layout.addStretch()
 
@@ -199,6 +203,31 @@ class Sidebar(QWidget):
         )
         layout.addWidget(self._language_combo)
 
+        # 预览模式复选框
+        from PySide6.QtWidgets import QCheckBox
+        self._preview_checkbox = QCheckBox("预览模式 (前60秒)")
+        self._preview_checkbox.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._preview_checkbox.stateChanged.connect(self._on_preview_changed)
+        layout.addWidget(self._preview_checkbox)
+
+        parent_layout.addWidget(card)
+
+    def _create_output_format_card(self, parent_layout: QVBoxLayout) -> None:
+        card, layout = self._create_card("输出格式")
+
+        self._output_format_combo = QComboBox()
+        self._output_format_combo.setFixedHeight(BUTTON_HEIGHT)
+        for label, value in OUTPUT_FORMAT_OPTIONS:
+            self._output_format_combo.addItem(label, value)
+
+        self._output_format_combo.setCurrentIndex(
+            self._output_format_combo.findData(self._selected_output_format)
+        )
+        self._output_format_combo.currentIndexChanged.connect(
+            self._on_output_format_changed
+        )
+        layout.addWidget(self._output_format_combo)
+
         parent_layout.addWidget(card)
 
     def _on_model_toggled(self, key: str, checked: bool) -> None:
@@ -279,6 +308,17 @@ class Sidebar(QWidget):
         for btn in self._model_group.buttons():
             btn.setEnabled(not transcribing)
         self._language_combo.setEnabled(not transcribing)
+        self._preview_checkbox.setEnabled(not transcribing)
+        self._output_format_combo.setEnabled(not transcribing)
+
+    def _on_preview_changed(self) -> None:
+        self._preview_enabled = self._preview_checkbox.isChecked()
+
+    def _on_output_format_changed(self) -> None:
+        self._selected_output_format = self._output_format_combo.currentData()
+
+    def get_preview_enabled(self) -> bool:
+        return self._preview_enabled
 
     def set_progress(self, progress: float, message: str) -> None:
         """更新转录进度"""

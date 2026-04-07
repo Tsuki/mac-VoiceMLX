@@ -124,9 +124,10 @@ class MainWindow(QMainWindow):
             language = self.sidebar.get_selected_language()
 
         output_format = self.sidebar.get_selected_output_format()
+        preview = self.sidebar.get_preview_enabled()
 
         self._worker = TranscriptionWorker()
-        self._worker.configure(model_key, file_path, language, output_format)
+        self._worker.configure(model_key, file_path, language, output_format, preview)
 
         self._worker.progress_changed.connect(self._on_progress_changed)
         self._worker.transcription_finished.connect(self._on_transcription_finished)

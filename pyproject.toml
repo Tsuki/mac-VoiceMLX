@@ -10,7 +10,6 @@ requires-python = ">=3.10"
 
 dependencies = [
     "pyside6>=6.6.0,<7.0.0",
-    "pyqtdarktheme>=2.1.0",
     "soundfile>=0.12.0",
     "numpy>=1.26.0",
     "huggingface-hub>=0.20.0",
@@ -34,6 +33,8 @@ requires = [
     "mlx>=0.18.0",
     "mlx-lm>=0.19.0,<0.20.0",
 ]
+min_os_version = "14.0"
+universal_build = false
 
 [tool.briefcase.app.voicemlx.macOS.info]
 LSMinimumSystemVersion = "14.0"

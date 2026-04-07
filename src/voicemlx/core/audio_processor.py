@@ -79,9 +79,13 @@ class AudioProcessor:
             os.unlink(tmp.name)
 
     @staticmethod
-    def preprocess(file_path: Path) -> np.ndarray:
+    def preprocess(file_path: Path, preview: bool = False) -> np.ndarray:
         """
         预处理音频为 16kHz 单声道
+
+        Args:
+            file_path: 音频文件路径
+            preview: 是否预览模式（只处理前60秒）
 
         Returns:
             numpy array (samples,)
@@ -113,6 +117,10 @@ class AudioProcessor:
             audio = audio.astype(np.float32)
             if audio.max() != 0:
                 audio = audio / (np.abs(audio).max() + 1e-8)
+
+            # 预览模式：只取前60秒
+            if preview:
+                audio = audio[:60 * 16000]
 
             return audio
 
