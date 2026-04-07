@@ -37,71 +37,203 @@ def _ms_to_timestr(ms: int) -> str:
     return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
 
 
-def _merge_srt_by_sentence(srt_content: str) -> str:
-    """将 SRT 片段按自然断句合并，句号/问号/感叹号处切分
+def _split_text_by_sentence(text: str, max_chars: int = 20) -> list[str]:
+    """按标点和字数限制切分文本为句子列表
+
+    优先级：
+    1. 句末标点（。！？；?!;）处切分
+    2. 超长句按逗号/顿号（，、）二次切分
+    3. 仍超长则按字数强制切分
 
     Args:
-        srt_content: 原始 SRT 内容（按固定 chunk 输出）
-        max_sentence_ms: 单句最大时长 (ms)，超过强制切分
+        text: 原始文本
+        max_chars: 单段最大字数
 
     Returns:
-        合并后的 SRT 内容
+        切分后的文本片段列表
     """
+    text = text.replace('\n', ' ').strip()
+    if not text:
+        return []
+
     SENTENCE_END = re.compile(r'[。！？；\?!;]')
-    MAX_SENTENCE_MS = 6000
+    CLAUSE_SEP = re.compile(r'[，、]')
 
-    blocks = re.split(r'\n\n+', srt_content.strip())
-    segments = []
+    # 第一轮：按句末标点初步切分
+    parts = SENTENCE_END.split(text)
+    sentences = []
+    current = ""
 
-    for block in blocks:
-        lines = block.strip().split('\n')
-        if len(lines) < 3:
+    for part in parts:
+        if not part:
             continue
-        time_match = re.match(
-            r'(\d{2}:\d{2}:\d{2},\d{3})\s*-->\s*(\d{2}:\d{2}:\d{2},\d{3})',
-            lines[1],
-        )
-        if not time_match:
-            continue
-        start, end = time_match.groups()
-        text = '\n'.join(lines[2:])
-        segments.append({"start": start, "end": end, "text": text})
+        if SENTENCE_END.match(part):
+            current += part
+            sentences.append(current.strip())
+            current = ""
+        else:
+            current += part
 
+    if current.strip():
+        sentences.append(current.strip())
+
+    # 第二轮：超长句按意群/字数切分
+    result = []
+    for sent in sentences:
+        if len(sent) <= max_chars:
+            result.append(sent)
+        else:
+            # 按逗号/顿号切分
+            sub_parts = CLAUSE_SEP.split(sent)
+            buffer = ""
+
+            for sub in sub_parts:
+                if len(buffer) + len(sub) <= max_chars:
+                    buffer += sub
+                else:
+                    if buffer:
+                        result.append(buffer)
+                    # 强制切分：按字数截断剩余部分
+                    while len(sub) > max_chars:
+                        result.append(sub[:max_chars])
+                        sub = sub[max_chars:]
+                    buffer = sub
+
+            if buffer:
+                result.append(buffer)
+
+    return result
+
+
+def _redistribute_timestamps(
+    start_ms: int,
+    end_ms: int,
+    segments: list[str],
+    min_duration: int = 1000,
+    max_duration: int = 7000,
+) -> list[tuple[int, int]]:
+    """按字数比例重新分配时间戳
+
+    Args:
+        start_ms: 起始时间（毫秒）
+        end_ms: 结束时间（毫秒）
+        segments: 文本片段列表
+        min_duration: 单条最短时长（毫秒）
+        max_duration: 单条最长时长（毫秒）
+
+    Returns:
+        [(start1, end1), (start2, end2), ...] 时间戳列表
+    """
     if not segments:
+        return []
+
+    total_chars = sum(len(s) for s in segments)
+    total_duration = end_ms - start_ms
+
+    if total_chars == 0:
+        return [(start_ms, end_ms)]
+
+    char_time = total_duration / total_chars
+
+    timestamps = []
+    current = start_ms
+
+    for i, seg in enumerate(segments):
+        duration = len(seg) * char_time
+        duration = max(min_duration, min(max_duration, duration))
+
+        if i == len(segments) - 1:
+            next_end = end_ms
+        else:
+            next_end = current + int(duration)
+
+        timestamps.append((current, next_end))
+        current = next_end
+
+    return timestamps
+
+
+def _enhance_srt_sentence_split(srt_content: str) -> str:
+    """SRT 智能句子切分主函数
+
+    1. 解析 SRT blocks
+    2. 对每个 block 的文本进行句子切分
+    3. 按字数比例重新分配时间戳
+    4. 合并过短片段
+    5. 生成新 SRT
+
+    Args:
+        srt_content: 原始 SRT 内容
+
+    Returns:
+        切分重分配后的 SRT 内容
+    """
+    BLOCK_PATTERN = re.compile(
+        r'(\d+)\s*\n(\d{2}:\d{2}:\d{2},\d{3})\s*-->\s*(\d{2}:\d{2}:\d{2},\d{3})\s*\n(.*?)(?=\n\n\d+\s*\n|\Z)',
+        re.DOTALL,
+    )
+
+    blocks = BLOCK_PATTERN.findall(srt_content.strip())
+    if not blocks:
         return srt_content
 
-    merged = []
-    buffer = []
-    buf_start, buf_end = None, None
+    new_entries = []
+    new_index = 1
 
-    for seg in segments:
-        buffer.append(seg["text"])
-        if buf_start is None:
-            buf_start = seg["start"]
-        buf_end = seg["end"]
+    for block in blocks:
+        if len(block) < 4:
+            continue
+        _idx, start_str, end_str, text = block[0], block[1], block[2], block[3]
+        text = text.strip()
+        if not text:
+            continue
 
-        current_text = "".join(buffer)
-        end_ms = _timestr_to_ms(buf_end)
-        start_ms = _timestr_to_ms(buf_start)
+        start_ms = _timestr_to_ms(start_str)
+        end_ms = _timestr_to_ms(end_str)
 
-        has_sentence_end = SENTENCE_END.search(current_text) is not None
-        is_too_long = (end_ms - start_ms) > MAX_SENTENCE_MS
+        # 句子切分
+        segments = _split_text_by_sentence(text)
+        if not segments:
+            continue
 
-        if has_sentence_end or is_too_long:
-            merged.append({"text": current_text, "start": buf_start, "end": buf_end})
-            buffer = []
-            buf_start, buf_end = None, None
+        # 时间戳重分配
+        timestamps = _redistribute_timestamps(start_ms, end_ms, segments)
 
-    # 剩余内容
-    if buffer:
-        merged.append({"text": "".join(buffer), "start": buf_start, "end": buf_end})
+        # 合并过短片段（< 500ms 的合并到上一条）
+        MIN_MERGE_MS = 500
+        merged_segments = []
+        merged_timestamps = []
+
+        for i, (seg, (s, e)) in enumerate(zip(segments, timestamps)):
+            duration = e - s
+            if i > 0 and duration < MIN_MERGE_MS:
+                # 合并到上一条
+                merged_segments[-1] += seg
+                prev_s, _ = merged_timestamps[-1]
+                merged_timestamps[-1] = (prev_s, e)
+            else:
+                merged_segments.append(seg)
+                merged_timestamps.append((s, e))
+
+        # 生成新 entries
+        for seg, (s, e) in zip(merged_segments, merged_timestamps):
+            new_entries.append({
+                "index": new_index,
+                "start": _ms_to_timestr(s),
+                "end": _ms_to_timestr(e),
+                "text": seg,
+            })
+            new_index += 1
 
     # 生成 SRT
-    lines = []
-    for i, seg in enumerate(merged, 1):
-        lines.append(f"{i}\n{seg['start']} --> {seg['end']}\n{seg['text']}\n")
+    output_lines = []
+    for entry in new_entries:
+        output_lines.append(f"{entry['index']}")
+        output_lines.append(f"{entry['start']} --> {entry['end']}")
+        output_lines.append(entry['text'])
+        output_lines.append("")
 
-    return "\n".join(lines)
+    return '\n'.join(output_lines)
 
 
 class ASREngine:
@@ -220,8 +352,8 @@ class ASREngine:
             with open(srt_path) as f:
                 raw_srt = f.read()
             os.unlink(srt_path)
-            # 按自然断句合并
-            output["srt"] = _merge_srt_by_sentence(raw_srt)
+            # 智能句子切分 + 时间戳重分配
+            output["srt"] = _enhance_srt_sentence_split(raw_srt)
             output["text"] = output["srt"]
 
         if completion_callback:
