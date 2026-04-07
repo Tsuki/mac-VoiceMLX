@@ -122,33 +122,38 @@ def _split_text_by_sentence(text: str, max_chars: int = 20) -> list[str]:
         if len(sent) <= max_chars:
             result.append(sent)
         else:
-            # 按逗号/顿号切分
-            buffer = ""
-            i = 0
+            # 按意群/字数切分
+            chunks: list[str] = []
+            current = ""
 
-            while i < len(sent):
-                char = sent[i]
+            for char in sent:
                 if char in CLAUSE_SEP:
-                    if buffer:
-                        result.append(buffer)
-                        buffer = ""
-                    buffer += char
-                elif len(buffer) + 1 <= max_chars:
-                    buffer += char
+                    # 意群分隔符，保留在当前片段并结束该片段
+                    current += char
+                    if current:
+                        chunks.append(current)
+                    current = ""
+                elif len(current) + 1 > max_chars:
+                    # 超过限制，保存当前片段并开始新的
+                    if current:
+                        chunks.append(current)
+                    current = char
                 else:
-                    if buffer:
-                        result.append(buffer)
-                    # 强制切分：按字数截断
-                    while i < len(sent) and len(sent[i]) > 0:
-                        chunk = sent[i:i + max_chars]
-                        result.append(chunk)
-                        i += max_chars
-                    buffer = ""
-                    break
-                i += 1
+                    current += char
 
-            if buffer:
-                result.append(buffer)
+            # 处理剩余内容
+            if current:
+                if chunks and len(chunks[-1]) + len(current) <= max_chars:
+                    # 合并到上一个片段
+                    chunks[-1] += current
+                else:
+                    # 强制按字数截断剩余内容
+                    while current:
+                        chunk = current[:max_chars]
+                        chunks.append(chunk)
+                        current = current[max_chars:]
+
+            result.extend(chunks)
 
     return result
 
@@ -273,9 +278,61 @@ def _enhance_srt_sentence_split(srt_content: str) -> str:
             })
             new_index += 1
 
+    # === 跨 block 合并短片段 ===
+    # 缓冲相邻片段，合并过短或时长超限的片段
+    BUFFER_MAX_CHARS = 40
+    BUFFER_MAX_MS = 6000
+    SENTENCE_END = frozenset('。！？；.!?')
+
+    final_entries: list[dict] = []
+    buf_text = ""
+    buf_start_ms = 0
+    buf_end_ms = 0
+
+    for entry in new_entries:
+        text = entry["text"]
+        start_ms = _timestr_to_ms(entry["start"])
+        end_ms = _timestr_to_ms(entry["end"])
+
+        combined_text = buf_text + text
+        combined_ms = end_ms - buf_start_ms if buf_text else end_ms - start_ms
+
+        if not buf_text:
+            should_merge = True
+        elif combined_ms < BUFFER_MAX_MS and len(combined_text) <= BUFFER_MAX_CHARS:
+            should_merge = True
+        else:
+            should_merge = False
+
+        if should_merge:
+            if not buf_text:
+                buf_start_ms = start_ms
+            buf_text = combined_text
+            buf_end_ms = end_ms
+        else:
+            if buf_text:
+                final_entries.append({
+                    "index": len(final_entries) + 1,
+                    "start": _ms_to_timestr(buf_start_ms),
+                    "end": _ms_to_timestr(buf_end_ms),
+                    "text": buf_text,
+                })
+            buf_text = text
+            buf_start_ms = start_ms
+            buf_end_ms = end_ms
+
+    # 输出最后的缓冲区
+    if buf_text:
+        final_entries.append({
+            "index": len(final_entries) + 1,
+            "start": _ms_to_timestr(buf_start_ms),
+            "end": _ms_to_timestr(buf_end_ms),
+            "text": buf_text,
+        })
+
     # 生成 SRT
     output_lines = []
-    for entry in new_entries:
+    for entry in final_entries:
         output_lines.append(f"{entry['index']}")
         output_lines.append(f"{entry['start']} --> {entry['end']}")
         output_lines.append(entry['text'])
