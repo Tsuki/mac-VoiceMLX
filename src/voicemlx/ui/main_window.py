@@ -152,5 +152,5 @@ class MainWindow(QMainWindow):
 
         self.sidebar._status_label.setText("转录完成")
 
-    def _on_progress_changed(self, message: str) -> None:
-        self.sidebar._status_label.setText(message)
+    def _on_progress_changed(self, progress: float, message: str) -> None:
+        self.sidebar.set_progress(progress, message)

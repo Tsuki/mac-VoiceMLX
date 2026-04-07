@@ -14,7 +14,7 @@ class TranscriptionWorker(QThread):
 
     # 信号
     transcription_started = Signal()  # 转录开始
-    progress_changed = Signal(str)  # 状态文本
+    progress_changed = Signal(float, str)  # 进度 0-1, 状态文本
     transcription_finished = Signal(dict)  # 结果或错误
 
     def __init__(self) -> None:
@@ -102,7 +102,7 @@ class TranscriptionWorker(QThread):
 
             # 4. 执行转录
             self.transcription_started.emit()
-            self.progress_changed.emit("正在转录...")
+            self.progress_changed.emit(0.0, "正在转录...")
 
             def transcription_callback(result: dict) -> None:
                 self.transcription_finished.emit(result)
@@ -112,7 +112,7 @@ class TranscriptionWorker(QThread):
                 self._language,
                 self._output_format,
                 completion_callback=transcription_callback,
-                progress_callback=lambda msg: self.progress_changed.emit(msg),
+                progress_callback=lambda p, m: self.progress_changed.emit(p, m),
             )
 
         except AudioProcessingError as e:

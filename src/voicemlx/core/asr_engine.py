@@ -156,7 +156,7 @@ class ASREngine:
         language: str = "auto",
         output_format: str = "txt",
         completion_callback: Optional[Callable[[dict], None]] = None,
-        progress_callback: Optional[Callable[[str], None]] = None,
+        progress_callback: Optional[Callable[[float, str], None]] = None,
     ) -> dict:
         """执行语音转录
 
@@ -165,16 +165,13 @@ class ASREngine:
             language: 语言 (auto/yue/zh/en/ja/ko)
             output_format: 输出格式 (txt/srt/vtt/json)
             completion_callback: 完成回调
-            progress_callback: 进度回调
+            progress_callback: 进度回调 (progress: float 0-1, message: str)
         """
         if self._session is None:
             raise RuntimeError("模型未加载")
 
         import time
         start_time = time.time()
-
-        if progress_callback:
-            progress_callback("正在转录...")
 
         # 写入临时 wav 文件（mlx_qwen3_asr 需要文件路径）
         import tempfile, os
@@ -185,10 +182,17 @@ class ASREngine:
             lang = LANGUAGE_MAP.get(language)
             # 需要时间戳用于 SRT/VTT 输出
             return_timestamps = output_format in ("srt", "vtt")
+
+            # 包装 progress_callback 适配 mlx_qwen3_asr
+            def on_progress(progress: float, message: str) -> None:
+                if progress_callback:
+                    progress_callback(progress, message)
+
             result = self._session.transcribe(
                 tmp.name,
                 language=lang,
                 return_timestamps=return_timestamps,
+                on_progress=on_progress,
             )
             text = result.text if hasattr(result, "text") else str(result)
         finally:

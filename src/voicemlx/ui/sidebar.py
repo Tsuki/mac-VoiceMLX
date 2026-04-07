@@ -279,3 +279,10 @@ class Sidebar(QWidget):
         for btn in self._model_group.buttons():
             btn.setEnabled(not transcribing)
         self._language_combo.setEnabled(not transcribing)
+
+    def set_progress(self, progress: float, message: str) -> None:
+        """更新转录进度"""
+        self._progress_bar.setVisible(progress < 1.0)
+        if progress >= 0:
+            self._progress_bar.setValue(int(progress * 100))
+        self._status_label.setText(message)
