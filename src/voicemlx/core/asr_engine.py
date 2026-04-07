@@ -504,7 +504,6 @@ class ASREngine:
             "duration": duration,
             "processing_time": elapsed,
             "rtf": rtf,
-            "segments": result.segments if hasattr(result, "segments") else None,
         }
 
         # SRT/VTT 需要额外处理
