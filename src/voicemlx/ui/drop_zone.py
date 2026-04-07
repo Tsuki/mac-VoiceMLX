@@ -239,3 +239,9 @@ class DropZone(QWidget):
 
     def display_result(self, result: dict) -> None:
         pass
+
+    def set_transcribing(self, transcribing: bool) -> None:
+        """转录中禁用/启用按钮和拖放区域"""
+        self._select_btn.setEnabled(not transcribing)
+        self._transcribe_btn.setEnabled(not transcribing and self._current_file is not None)
+        self._drop_frame.setAcceptDrops(not transcribing)

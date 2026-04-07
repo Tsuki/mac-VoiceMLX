@@ -130,18 +130,27 @@ class MainWindow(QMainWindow):
 
         self._worker.progress_changed.connect(self._on_progress_changed)
         self._worker.transcription_finished.connect(self._on_transcription_finished)
+        self._worker.transcription_started.connect(self._on_transcription_started)
 
         self._worker.start()
 
-    def _on_progress_changed(self, message: str) -> None:
-        self.sidebar._status_label.setText(message)
+    def _on_transcription_started(self) -> None:
+        """转录开始，禁用按钮防止重复点击"""
+        self.sidebar.set_transcribing(True)
+        self.drop_zone.set_transcribing(True)
 
     def _on_transcription_finished(self, result: dict) -> None:
+        """转录完成，恢复按钮状态"""
+        self.sidebar.set_transcribing(False)
+        self.drop_zone.set_transcribing(False)
+
         if result.get("error"):
             self.result_view.display_result(result)
         else:
-            # 添加模型信息
             result["model"] = self.sidebar._current_model
             self.result_view.display_result(result)
 
         self.sidebar._status_label.setText("转录完成")
+
+    def _on_progress_changed(self, message: str) -> None:
+        self.sidebar._status_label.setText(message)

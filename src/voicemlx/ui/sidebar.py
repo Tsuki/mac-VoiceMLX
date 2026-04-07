@@ -272,3 +272,10 @@ class Sidebar(QWidget):
 
     def get_selected_output_format(self) -> str:
         return self._selected_output_format
+
+    def set_transcribing(self, transcribing: bool) -> None:
+        """转录中禁用/启用模型选择和操作按钮"""
+        self._model_action_btn.setEnabled(not transcribing)
+        for btn in self._model_group.buttons():
+            btn.setEnabled(not transcribing)
+        self._language_combo.setEnabled(not transcribing)

@@ -13,6 +13,7 @@ class TranscriptionWorker(QThread):
     """Qt 后台线程执行转录"""
 
     # 信号
+    transcription_started = Signal()  # 转录开始
     progress_changed = Signal(str)  # 状态文本
     transcription_finished = Signal(dict)  # 结果或错误
 
@@ -100,6 +101,7 @@ class TranscriptionWorker(QThread):
             audio = self._audio_processor.preprocess(audio_path)
 
             # 4. 执行转录
+            self.transcription_started.emit()
             self.progress_changed.emit("正在转录...")
 
             def transcription_callback(result: dict) -> None:
