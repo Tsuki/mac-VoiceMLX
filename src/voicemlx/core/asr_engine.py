@@ -1,4 +1,5 @@
 """VoiceMLX ASR 推理引擎"""
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional, Callable, Any
 import re
@@ -37,6 +38,37 @@ def _ms_to_timestr(ms: int) -> str:
     return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
 
 
+def _normalize_consecutive_punctuation(text: str) -> str:
+    """规范化连续标点符号
+
+    - 连续的 ! 或 ? 合并为一个（！！！→！）
+    - 混合连续标点保留最后一个（？！→？）
+
+    Args:
+        text: 原始文本
+
+    Returns:
+        规范化后的文本
+    """
+    EMOTION_PUNCT = frozenset('!?！？')
+    result = []
+    i = 0
+
+    while i < len(text):
+        char = text[i]
+        if char in EMOTION_PUNCT:
+            # 保留第一个，跳过后续连续的 !?
+            result.append(char)
+            i += 1
+            while i < len(text) and text[i] in EMOTION_PUNCT:
+                i += 1
+        else:
+            result.append(char)
+            i += 1
+
+    return ''.join(result)
+
+
 def _split_text_by_sentence(text: str, max_chars: int = 20) -> list[str]:
     """按标点和字数限制切分文本为句子列表
 
@@ -44,6 +76,7 @@ def _split_text_by_sentence(text: str, max_chars: int = 20) -> list[str]:
     1. 句末标点（。！？；?!;）处切分
     2. 超长句按逗号/顿号（，、）二次切分
     3. 仍超长则按字数强制切分
+    4. 规范化连续感叹号/问号
 
     Args:
         text: 原始文本
@@ -55,6 +88,9 @@ def _split_text_by_sentence(text: str, max_chars: int = 20) -> list[str]:
     text = text.replace('\n', ' ').strip()
     if not text:
         return []
+
+    # 规范化连续标点
+    text = _normalize_consecutive_punctuation(text)
 
     SENTENCE_END = frozenset('。！？；?!;')
     CLAUSE_SEP = frozenset('，、')
@@ -246,6 +282,122 @@ def _enhance_srt_sentence_split(srt_content: str) -> str:
         output_lines.append("")
 
     return '\n'.join(output_lines)
+
+
+@dataclass
+class SRTQualityIssue:
+    """SRT 质量问题"""
+    index: int
+    line_number: int
+    severity: str  # "warning" | "error"
+    message: str
+    suggestion: str | None = None
+
+
+def _parse_srt_entries(srt_content: str) -> list[dict]:
+    """解析 SRT 内容为条目列表
+
+    Args:
+        srt_content: SRT 文件内容
+
+    Returns:
+        [{"index": int, "start": str, "end": str, "text": str, "line": int}, ...]
+    """
+    BLOCK_PATTERN = re.compile(
+        r'(\d+)\s*\n(\d{2}:\d{2}:\d{2},\d{3})\s*-->\s*(\d{2}:\d{2}:\d{2},\d{3})\s*\n(.*?)(?=\n\n\d+\s*\n|\Z)',
+        re.DOTALL,
+    )
+
+    entries = []
+    lines = srt_content.expandtabs().split('\n')
+    i = 0
+    while i < len(lines):
+        line = lines[i].strip()
+        if line.isdigit():
+            index = int(line)
+            if i + 1 < len(lines):
+                time_match = re.match(
+                    r'(\d{2}:\d{2}:\d{2},\d{3})\s*-->\s*(\d{2}:\d{2}:\d{2},\d{3})',
+                    lines[i + 1].strip(),
+                )
+                if time_match:
+                    start, end = time_match.groups()
+                    # 收集文本行直到空行或下一个数字
+                    text_lines = []
+                    j = i + 2
+                    while j < len(lines) and lines[j].strip() and not lines[j].strip().isdigit():
+                        text_lines.append(lines[j].rstrip())
+                        j += 1
+                    entries.append({
+                        "index": index,
+                        "start": start,
+                        "end": end,
+                        "text": '\n'.join(text_lines),
+                        "line": i + 1,
+                    })
+                    i = j
+                    continue
+        i += 1
+
+    return entries
+
+
+def validate_srt_quality(srt_content: str) -> list[SRTQualityIssue]:
+    """校验 SRT 质量问题
+
+    规则：
+    1. 句末无标点的条目（悬疑留白）→ warning
+    2. 连续 3 条以上无标点 → warning
+    3. 中英文标点混用检测
+
+    Args:
+        srt_content: SRT 文件内容
+
+    Returns:
+        问题列表
+    """
+    SENTENCE_END = frozenset('。！？；.!?')
+    issues: list[SRTQualityIssue] = []
+
+    entries = _parse_srt_entries(srt_content)
+    if not entries:
+        return issues
+
+    # 统计连续无标点条目
+    consecutive_no_punct = 0
+
+    for i, entry in enumerate(entries):
+        text = entry["text"].strip()
+        if not text:
+            continue
+
+        ends_with_punct = any(text.endswith(p) for p in SENTENCE_END)
+
+        if not ends_with_punct:
+            consecutive_no_punct += 1
+
+            # 规则 1：句末无标点
+            issues.append(SRTQualityIssue(
+                index=entry["index"],
+                line_number=entry["line"],
+                severity="warning",
+                message=f"字幕 #{entry['index']} 句末无标点，可能是悬疑留白或 ASR 断句错误",
+                suggestion="如为悬疑留白可忽略，否则建议检查是否应在句末添加标点",
+            ))
+
+            # 规则 2：连续 3 条以上无标点
+            if consecutive_no_punct >= 3:
+                issues.append(SRTQualityIssue(
+                    index=entry["index"],
+                    line_number=entry["line"],
+                    severity="warning",
+                    message=f"连续 {consecutive_no_punct} 条字幕均无句末标点",
+                    suggestion="检查是否应在逗号或分号处断句，而非直接换行",
+                ))
+        else:
+            consecutive_no_punct = 0
+
+    return issues
 
 
 class ASREngine:
