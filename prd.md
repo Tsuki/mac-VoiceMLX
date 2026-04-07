@@ -39,28 +39,28 @@ document_meta:
 **FR-MODEL-01**: 模型仓库配置
 ```yaml
 available_models:
-  - key: "qwen3-asr-0.6b-4bit"
-    repo: "mlx-community/Qwen3-ASR-0.6B-4bit"
-    size_mb: 400
-    ram_gb: 6
-    target: "8GB Mac / 快速原型"
-    format: "GPTQ-4bit"
-    
-  - key: "qwen3-asr-1.7b-4bit"
-    repo: "mlx-community/Qwen3-ASR-1.7B-4bit"  # [CONFIRMED: 社区可用]
-    size_mb: 1000
-    ram_gb: 12
-    target: "16GB Mac / 生产环境"
-    format: "GPTQ-4bit"
-    default: true
+  - key: "qwen3-asr-0.6b"
+    repo: "Qwen/Qwen3-ASR-0.6B"
+    size_mb: 971
+    ram_gb: 8
+    target: "8GB Mac"
+    format: "8-bit量化"
+
+  - key: "qwen3-asr-1.7b"
+    repo: "Qwen/Qwen3-ASR-1.7B"
+    size_mb: 2300
+    ram_gb: 16
+    target: "16GB Mac"
+    format: "8-bit量化"
 ```
 
 **FR-MODEL-02**: 模型生命周期管理
-1. **下载**: 首次启动时从 HuggingFace `mlx-community` 下载 Safetensors 格式模型
-2. **缓存**: 存储于 `~/Library/Application Support/VoiceMLX/models/{model_key}/`
-3. **加载**: 使用 `mlx_lm.load()` 加载到统一内存（Apple Silicon GPU）
-4. **卸载**: 切换模型时调用 `mx.clear_cache()` 释放内存
-5. **删除**: UI 提供删除按钮释放磁盘空间
+1. **下载**: 从 HuggingFace 下载 Safetensors 格式模型到临时目录
+2. **转换**: 使用 `mlx_qwen3_asr` 转换为 8-bit 量化格式
+3. **缓存**: 存储于 `~/Library/Application Support/VoiceMLX/models/{model_key}/`
+4. **加载**: 使用 `mlx_qwen3_asr.Session()` 加载到统一内存
+5. **卸载**: 切换模型时调用 `mx.clear_cache()` 释放内存
+6. **删除**: UI 提供删除按钮释放磁盘空间
 
 **FR-MODEL-03**: 下载体验
 - 显示实时下载速度 (MB/s) 和剩余时间

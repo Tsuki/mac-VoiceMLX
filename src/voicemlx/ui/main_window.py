@@ -77,8 +77,8 @@ class MainWindow(QMainWindow):
 
         hub = ModelHub()
 
-        def progress_callback(bytes_received: int, total_bytes: int) -> None:
-            self.sidebar.update_download_progress(bytes_received, total_bytes)
+        def progress_callback(msg: str) -> None:
+            self.sidebar.update_download_progress(0, 1)  # indeterminate
 
         self.sidebar.set_model_state(model_key, ModelState.DOWNLOADING)
 
@@ -126,8 +126,10 @@ class MainWindow(QMainWindow):
         if language is None or language == "":
             language = self.sidebar.get_selected_language()
 
+        output_format = self.sidebar.get_selected_output_format()
+
         self._worker = TranscriptionWorker()
-        self._worker.configure(model_key, file_path, language)
+        self._worker.configure(model_key, file_path, language, output_format)
 
         self._worker.progress_changed.connect(self._on_progress_changed)
         self._worker.transcription_finished.connect(self._on_transcription_finished)

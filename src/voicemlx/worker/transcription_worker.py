@@ -27,11 +27,12 @@ class TranscriptionWorker(QThread):
         self._audio_processor = AudioProcessor()
         self._asr_engine = ASREngine()
 
-    def configure(self, model_key: str, file_path: str, language: str) -> None:
+    def configure(self, model_key: str, file_path: str, language: str, output_format: str = "txt") -> None:
         """配置转录参数"""
         self._model_key = model_key
         self._file_path = file_path
         self._language = language
+        self._output_format = output_format
 
     def cancel(self) -> None:
         """取消转录"""
@@ -63,14 +64,23 @@ class TranscriptionWorker(QThread):
             self.progress_changed.emit("加载模型...")
             model_path = self._model_hub.get_model_path(self._model_key)
 
+            _load_ok = False
+            _load_err = ""
+
             def load_callback(success: bool, error: str) -> None:
+                nonlocal _load_ok, _load_err
+                _load_ok = success
+                _load_err = error
                 if not success:
                     self.transcription_finished.emit({
                         "error": True,
                         "message": f"模型加载失败: {error}"
                     })
 
-            self._asr_engine.load(model_path, load_callback)
+            self._asr_engine.load(self._model_key, model_path, load_callback)
+
+            if not _load_ok:
+                return
 
             if self._is_cancelled:
                 self._cleanup()
@@ -98,6 +108,7 @@ class TranscriptionWorker(QThread):
             self._asr_engine.transcribe(
                 audio,
                 self._language,
+                self._output_format,
                 completion_callback=transcription_callback,
                 progress_callback=lambda msg: self.progress_changed.emit(msg),
             )

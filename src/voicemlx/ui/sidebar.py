@@ -31,19 +31,19 @@ class ModelState(str, Enum):
 
 
 AVAILABLE_MODELS = {
-    "qwen3-asr-0.6b-4bit": {
-        "repo": "mlx-community/Qwen3-ASR-0.6B-4bit",
-        "size_mb": 400,
-        "ram_gb": 6,
+    "qwen3-asr-0.6b": {
+        "repo": "Qwen/Qwen3-ASR-0.6B",
+        "size_mb": 971,
+        "ram_gb": 8,
         "target": "8GB Mac",
-        "default": False,
-    },
-    "qwen3-asr-1.7b-4bit": {
-        "repo": "mlx-community/Qwen3-ASR-1.7B-4bit",
-        "size_mb": 1000,
-        "ram_gb": 12,
-        "target": "16GB Mac",
         "default": True,
+    },
+    "qwen3-asr-1.7b": {
+        "repo": "Qwen/Qwen3-ASR-1.7B",
+        "size_mb": 2300,
+        "ram_gb": 16,
+        "target": "16GB Mac",
+        "default": False,
     },
 }
 
@@ -56,11 +56,17 @@ LANGUAGE_OPTIONS = [
     ("한국어", "ko"),
 ]
 
+OUTPUT_FORMAT_OPTIONS = [
+    ("SRT (时间戳)", "srt"),
+    ("TXT (纯文本)", "txt"),
+    ("JSON", "json"),
+]
+
 
 class Sidebar(QWidget):
     model_selection_changed = Signal(str)
     language_changed = Signal(str)
-    transcription_requested = Signal(str, str)
+    transcription_requested = Signal(str, str, str)
     download_requested = Signal(str)
     cancel_download_requested = Signal()
     load_model_requested = Signal(str)
@@ -70,6 +76,7 @@ class Sidebar(QWidget):
         self._current_model: str | None = None
         self._model_states: dict[str, ModelState] = {}
         self._selected_language: str = "auto"
+        self._selected_output_format: str = "srt"
         self._download_progress: int = 0
 
         self._setup_ui()
@@ -294,6 +301,51 @@ class Sidebar(QWidget):
 
         parent_layout.addWidget(card)
 
+    def _create_output_format_card(self, parent_layout: QVBoxLayout) -> None:
+        card, layout = self._create_card("输出格式")
+
+        self._output_format_combo = QComboBox()
+        self._output_format_combo.setFont(font_body())
+        self._output_format_combo.setFixedHeight(BUTTON_HEIGHT)
+        self._output_format_combo.setStyleSheet(f"""
+            QComboBox {{
+                background-color: {COLOR_SURFACE_LIFTED.name()};
+                border: 1px solid {COLOR_BORDER.name()};
+                border-radius: {RADIUS_SMALL}px;
+                padding: 0 12px;
+                color: {COLOR_TEXT_PRIMARY.name()};
+            }}
+            QComboBox:hover {{
+                border-color: {COLOR_BORDER_LIGHT.name()};
+            }}
+            QComboBox::dropDown {{
+                border: none;
+                width: 30px;
+            }}
+            QComboBox::downArrow {{
+                image: none;
+                border-left: 5px solid transparent;
+                border-right: 5px solid transparent;
+                border-top: 5px solid {COLOR_TEXT_SECONDARY.name()};
+                margin-right: 10px;
+            }}
+            QComboBox QAbstractItemView {{
+                background-color: {COLOR_SURFACE.name()};
+                border: 1px solid {COLOR_BORDER.name()};
+                selection-background-color: {COLOR_PRIMARY.name()};
+                color: {COLOR_TEXT_PRIMARY.name()};
+            }}
+        """)
+        for label, value in OUTPUT_FORMAT_OPTIONS:
+            self._output_format_combo.addItem(label, value)
+
+        self._output_format_combo.currentIndexChanged.connect(
+            lambda: setattr(self, "_selected_output_format", self._output_format_combo.currentData())
+        )
+        layout.addWidget(self._output_format_combo)
+
+        parent_layout.addWidget(card)
+
     def _on_model_toggled(self, key: str, checked: bool) -> None:
         if checked:
             self._current_model = key
@@ -362,3 +414,6 @@ class Sidebar(QWidget):
 
     def get_selected_language(self) -> str:
         return self._language_combo.currentData()
+
+    def get_selected_output_format(self) -> str:
+        return self._selected_output_format

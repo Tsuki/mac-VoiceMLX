@@ -69,3 +69,32 @@ class TestModelHubStorage:
         used = hub.get_storage_used()
         assert used > 0
         assert used < 2  # Should be ~1MB
+
+
+class TestModelHubDownload:
+    """ModelHub download tests"""
+
+    @patch("voicemlx.core.model_hub.snapshot_download")
+    def test_download_uses_valid_params_only(self, mock_snapshot, tmp_path):
+        """Test download only passes valid params to snapshot_download.
+
+        Regression test for: snapshot_download() got an unexpected keyword
+        argument 'progress_callback' and 'timeout' in newer huggingface_hub.
+        """
+        hub = ModelHub(cache_dir=tmp_path)
+        mock_snapshot.return_value = str(tmp_path / "model")
+
+        hub.download("qwen3-asr-1.7b-4bit")
+
+        mock_snapshot.assert_called_once()
+        call_kwargs = mock_snapshot.call_args[1]
+
+        # Verify only valid params are passed
+        assert "repo_id" in call_kwargs
+        assert "local_dir" in call_kwargs
+        assert "allow_patterns" in call_kwargs
+        assert "ignore_patterns" in call_kwargs
+
+        # These params were removed in newer huggingface_hub versions
+        assert "progress_callback" not in call_kwargs
+        assert "timeout" not in call_kwargs

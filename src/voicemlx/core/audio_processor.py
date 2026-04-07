@@ -1,5 +1,6 @@
 """VoiceMLX 音频预处理"""
 import struct
+import subprocess
 from pathlib import Path
 from typing import Tuple
 
@@ -10,6 +11,11 @@ from voicemlx.core.exceptions import AudioProcessingError
 
 
 SUPPORTED_FORMATS = {".wav", ".m4a", ".mp3", ".flac", ".ogg"}
+
+# Formats soundfile can handle natively
+_SOUNDFILE_FORMATS = {".wav", ".flac", ".ogg"}
+# Formats requiring conversion via ffmpeg
+_FFMPEG_FORMATS = {".m4a", ".mp3"}
 
 # Magic numbers for format validation
 MAGIC_NUMBERS = {
@@ -56,6 +62,23 @@ class AudioProcessor:
         return True, ""
 
     @staticmethod
+    def _ffmpeg_read(file_path: Path) -> Tuple[np.ndarray, int]:
+        """使用 ffmpeg 读取音频，返回 (samples, sample_rate)"""
+        import tempfile, os
+        tmp = tempfile.NamedTemporaryFile(suffix=".wav", delete=False)
+        tmp.close()
+        try:
+            subprocess.run(
+                ["ffmpeg", "-y", "-i", str(file_path), "-ar", "16000", "-ac", "1",
+                 "-acodec", "pcm_s16le", tmp.name],
+                check=True, capture_output=True
+            )
+            audio, sr = sf.read(tmp.name)
+            return audio, sr
+        finally:
+            os.unlink(tmp.name)
+
+    @staticmethod
     def preprocess(file_path: Path) -> np.ndarray:
         """
         预处理音频为 16kHz 单声道
@@ -67,12 +90,13 @@ class AudioProcessor:
             AudioProcessingError: 处理失败
         """
         try:
-            # 读取音频
-            audio, sample_rate = sf.read(str(file_path))
-
-            # 转换为单声道
-            if len(audio.shape) > 1:
-                audio = audio.mean(axis=1)
+            ext = file_path.suffix.lower()
+            if ext in _FFMPEG_FORMATS:
+                audio, sample_rate = AudioProcessor._ffmpeg_read(file_path)
+            else:
+                audio, sample_rate = sf.read(str(file_path))
+                if len(audio.shape) > 1:
+                    audio = audio.mean(axis=1)
 
             # 重采样为 16kHz
             if sample_rate != 16000:
@@ -94,6 +118,8 @@ class AudioProcessor:
 
         except sf.SoundFileError as e:
             raise AudioProcessingError(f"音频读取失败: {e}")
+        except subprocess.CalledProcessError as e:
+            raise AudioProcessingError(f"音频转换失败: {e.stderr.decode() if e.stderr else e}")
         except Exception as e:
             raise AudioProcessingError(f"音频处理失败: {e}")
 
@@ -113,6 +139,14 @@ class AudioProcessor:
     def get_duration(file_path: Path) -> float:
         """获取音频时长（秒）"""
         try:
+            ext = file_path.suffix.lower()
+            if ext in _FFMPEG_FORMATS:
+                result = subprocess.run(
+                    ["ffprobe", "-v", "error", "-show_entries", "format=duration",
+                     "-of", "default=noprint_wrappers=1:nokey=1", str(file_path)],
+                    capture_output=True, text=True, check=True
+                )
+                return float(result.stdout.strip())
             info = sf.info(str(file_path))
             return info.duration
         except:
