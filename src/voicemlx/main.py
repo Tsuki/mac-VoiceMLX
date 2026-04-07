@@ -12,7 +12,7 @@ def main() -> int:
     app.setApplicationName("VoiceMLX")
     app.setApplicationVersion("0.1.0")
 
-    qdarktheme.setup_theme(theme="dark", corner_shape="rounded", accent_color="#007AFF")
+    qdarktheme.setup_theme(theme="dark", corner_shape="rounded", custom_colors={"primary": "#007AFF"})
 
     window = MainWindow()
     window.show()
