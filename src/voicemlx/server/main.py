@@ -1,21 +1,20 @@
 """VoiceMLX STT HTTP API Server
 
 Usage:
-    python -m voicemlx.server --model qwen3-asr-0.6b --port 8080
+    python -m voicemlx.server --asr-model qwen3-asr-0.6b --port 8080
     uvicorn voicemlx.server.main:app --host 0.0.0.0 --port 8080
 """
 import argparse
 import asyncio
 import tempfile
 import time
-from contextlib import asynccontextmanager
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from pathlib import Path
 from typing import Literal
 
 import soundfile as sf
-from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
@@ -43,10 +42,10 @@ class TranscriptionResponse(BaseModel):
 
 class HealthResponse(BaseModel):
     status: str
-    model_loaded: bool
-    model_key: str | None
-    model_path: str | None
-    load_time: float | None
+    asr_loaded: bool
+    aligner_loaded: bool
+    asr_model_key: str | None
+    aligner_model_key: str | None
 
 
 class ModelInfoResponse(BaseModel):
@@ -56,38 +55,26 @@ class ModelInfoResponse(BaseModel):
     path: str
 
 
-# ─── FastAPI App with Lifespan ─────────────────────────────────────────────────
+# ─── FastAPI App ───────────────────────────────────────────────────────────────
 
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    """Load model on startup, store in app.state."""
-    # FastAPI lifespan expects to yield, synchronously set up model here
-    # We load it synchronously in the lifespan context
-    model_key = app.state.model_key if hasattr(app.state, "model_key") else "qwen3-asr-0.6b"
-    if model_key:
-        await load_model_sync(model_key)
-    yield
-    # Shutdown: unload
-    app.state.engine = None
-    app.state.model_key = None
-    app.state.model_path = None
-    try:
-        import mlx.core as mx
-        mx.clear_cache()
-    except Exception:
-        pass
-
-
-def create_app(model_key: str = "qwen3-asr-0.6b", preload: bool = True) -> FastAPI:
+def create_app(
+    asr_model_key: str = "qwen3-asr-0.6b",
+    aligner_model_key: str = "qwen3-aligner-0.6b",
+) -> FastAPI:
     app = FastAPI(
         title="VoiceMLX STT API",
         description="Local offline speech-to-text API powered by mlx-audio on Apple Silicon",
-        version="0.1.0",
+        version="0.2.0",
     )
-    app.state.model_key = model_key
-    app.state.model_path = None
-    app.state.engine = None
-    app.state.load_time = None
+
+    # Model state
+    app.state.asr_model_key = asr_model_key
+    app.state.aligner_model_key = aligner_model_key
+    app.state.asr_engine = None
+    app.state.aligner_engine = None
+    app.state.asr_load_time = None
+    app.state.aligner_load_time = None
+
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["*"],
@@ -98,73 +85,129 @@ def create_app(model_key: str = "qwen3-asr-0.6b", preload: bool = True) -> FastA
 
     # ─── Helpers ───────────────────────────────────────────────────────────────
 
-    def get_engine():
-        if app.state.engine is None:
-            raise HTTPException(503, "Model not loaded. POST /startup first.")
-        return app.state.engine
-
-    async def load_model_sync(key: str):
+    def _get_hub():
         from voicemlx.core.model_hub import ModelHub
-        from voicemlx.core.asr_engine import ASREngine
+        return ModelHub()
 
-        hub = ModelHub()
-        if key not in ["qwen3-asr-0.6b", "qwen3-asr-1.7b"]:
-            raise ValueError(f"Unknown model: {key}")
+    def _get_asr():
+        if app.state.asr_engine is None:
+            hub = _get_hub()
+            key = app.state.asr_model_key
+            if not hub.is_available(key):
+                raise HTTPException(503, f"ASR model not cached. POST /download/{key} first.")
+            path = hub.get_model_path(key)
+            from voicemlx.core.asr_engine import ASREngine
+            engine = ASREngine()
+            t0 = time.time()
+            engine.load(key, path)
+            app.state.asr_engine = engine
+            app.state.asr_load_time = time.time() - t0
+        return app.state.asr_engine
 
-        model_path = hub.get_model_path(key)
-        if not hub.is_available(key):
-            print(f"Downloading {key}...")
-            hub.download(key, progress_callback=lambda m: print(f"  {m}"))
+    def _get_aligner():
+        if app.state.aligner_engine is None:
+            hub = _get_hub()
+            key = app.state.aligner_model_key
+            if not hub.is_available(key):
+                raise HTTPException(503, f"Aligner model not cached. POST /download/{key} first.")
+            path = hub.get_model_path(key)
+            from voicemlx.core.aligner_engine import AlignerEngine
+            engine = AlignerEngine()
+            t0 = time.time()
+            engine.load(path)
+            app.state.aligner_engine = engine
+            app.state.aligner_load_time = time.time() - t0
+        return app.state.aligner_engine
 
-        engine = ASREngine()
+    def _sync_transcribe(
+        tmp_path: Path,
+        language: str,
+        output_format: str,
+        alignment: bool,
+    ) -> dict:
+        asr = _get_asr()
         t0 = time.time()
-        engine.load(key, model_path)
-        app.state.engine = engine
-        app.state.model_key = key
-        app.state.model_path = model_path
-        app.state.load_time = time.time() - t0
-        print(f"Model loaded in {app.state.load_time:.1f}s")
 
-    def sync_transcribe(tmp_path: Path, language: str, output_format: str) -> dict:
-        return get_engine().transcribe(tmp_path, language=language, output_format=output_format)
+        # Step 1: ASR
+        result = asr.transcribe(tmp_path, language=language, output_format="json")
+
+        # Step 2: Alignment (lazy load)
+        aligner = None
+        if alignment:
+            aligner = _get_aligner()
+            aligned = aligner.align(tmp_path, result["text"], language=language)
+            # Replace ASR timestamps with aligned ones
+            if aligned:
+                for i, item in enumerate(aligned):
+                    if i < len(result["segments"]):
+                        result["segments"][i]["start"] = item.start_time
+                        result["segments"][i]["end"] = item.end_time
+
+        # Build output text from segments
+        if output_format == "txt":
+            result["text"] = "".join(seg["text"] for seg in result["segments"])
+        elif output_format in ("srt", "vtt"):
+            from voicemlx.core.asr_engine import _build_srt_from_segments
+            result["text"] = _build_srt_from_segments(result["segments"])
+            if output_format == "vtt":
+                result["text"] = result["text"].replace(",", ".")
+
+        elapsed = time.time() - t0
+        duration = result.get("duration", 0.0)
+        result["processing_time"] = elapsed
+        result["rtf"] = elapsed / duration if duration > 0 else 0
+
+        return result
 
     # ─── Routes ────────────────────────────────────────────────────────────────
-
-    @app.post("/startup", response_model=HealthResponse)
-    async def startup(model_key: str = "qwen3-asr-0.6b"):
-        """Load or reload the ASR model."""
-        if app.state.engine is not None and app.state.model_key == model_key:
-            return HealthResponse(
-                status="already_loaded",
-                model_loaded=True,
-                model_key=app.state.model_key,
-                model_path=str(app.state.model_path),
-                load_time=app.state.load_time,
-            )
-        await load_model_sync(model_key)
-        return HealthResponse(
-            status="loaded",
-            model_loaded=True,
-            model_key=app.state.model_key,
-            model_path=str(app.state.model_path),
-            load_time=app.state.load_time,
-        )
 
     @app.get("/health", response_model=HealthResponse)
     def health():
         return HealthResponse(
-            status="ready" if app.state.engine else "no_model",
-            model_loaded=app.state.engine is not None,
-            model_key=app.state.model_key,
-            model_path=str(app.state.model_path) if app.state.model_path else None,
-            load_time=app.state.load_time,
+            status="ready" if app.state.asr_engine else "asr_not_loaded",
+            asr_loaded=app.state.asr_engine is not None,
+            aligner_loaded=app.state.aligner_engine is not None,
+            asr_model_key=app.state.asr_model_key,
+            aligner_model_key=app.state.aligner_model_key,
         )
+
+    @app.get("/models", response_model=list[ModelInfoResponse])
+    def list_models():
+        from voicemlx.core.model_hub import MODEL_CONFIGS, ALIGNER_CONFIGS, ModelHub
+        hub = ModelHub()
+        all_configs = {**MODEL_CONFIGS, **ALIGNER_CONFIGS}
+        return [
+            ModelInfoResponse(
+                key=key,
+                repo_id=cfg["repo"],
+                cached=hub.is_available(key),
+                path=str(hub.get_model_path(key)),
+            )
+            for key, cfg in all_configs.items()
+        ]
+
+    @app.post("/download/{model_key}")
+    async def download_model(model_key: str):
+        """Download a model to local cache."""
+        hub = _get_hub()
+        if not hub.is_available(model_key):
+            loop = asyncio.get_running_loop()
+            await loop.run_in_executor(
+                _executor,
+                partial(hub.download, model_key),
+            )
+        return {
+            "key": model_key,
+            "cached": hub.is_available(model_key),
+            "path": str(hub.get_model_path(model_key)),
+        }
 
     @app.post("/transcribe", response_model=TranscriptionResponse)
     async def transcribe(
         file: UploadFile = File(...),
         language: str = Form("auto"),
         output_format: Literal["txt", "srt", "vtt", "json"] = Form("txt"),
+        alignment: bool = Form(False),
     ):
         MAX_BYTES = 50 * 1024 * 1024  # 50 MB
 
@@ -186,17 +229,16 @@ def create_app(model_key: str = "qwen3-asr-0.6b", preload: bool = True) -> FastA
             loop = asyncio.get_running_loop()
             result = await loop.run_in_executor(
                 _executor,
-                partial(sync_transcribe, tmp_path, language, output_format),
+                partial(_sync_transcribe, tmp_path, language, output_format, alignment),
             )
 
             segments = []
-            if result.get("segments"):
-                for seg in result["segments"]:
-                    segments.append(TranscriptionSegment(
-                        text=seg.get("text", ""),
-                        start=seg.get("start", 0.0),
-                        end=seg.get("end", 0.0),
-                    ))
+            for seg in result.get("segments", []):
+                segments.append(TranscriptionSegment(
+                    text=seg.get("text", ""),
+                    start=seg.get("start", 0.0),
+                    end=seg.get("end", 0.0),
+                ))
 
             return TranscriptionResponse(
                 text=result.get("text", ""),
@@ -214,6 +256,7 @@ def create_app(model_key: str = "qwen3-asr-0.6b", preload: bool = True) -> FastA
         url: str = Form(...),
         language: str = Form("auto"),
         output_format: Literal["txt", "srt", "vtt", "json"] = Form("txt"),
+        alignment: bool = Form(False),
     ):
         import httpx
 
@@ -236,17 +279,16 @@ def create_app(model_key: str = "qwen3-asr-0.6b", preload: bool = True) -> FastA
             loop = asyncio.get_running_loop()
             result = await loop.run_in_executor(
                 _executor,
-                partial(sync_transcribe, tmp_path, language, output_format),
+                partial(_sync_transcribe, tmp_path, language, output_format, alignment),
             )
 
             segments = []
-            if result.get("segments"):
-                for seg in result["segments"]:
-                    segments.append(TranscriptionSegment(
-                        text=seg.get("text", ""),
-                        start=seg.get("start", 0.0),
-                        end=seg.get("end", 0.0),
-                    ))
+            for seg in result.get("segments", []):
+                segments.append(TranscriptionSegment(
+                    text=seg.get("text", ""),
+                    start=seg.get("start", 0.0),
+                    end=seg.get("end", 0.0),
+                ))
 
             return TranscriptionResponse(
                 text=result.get("text", ""),
@@ -259,26 +301,15 @@ def create_app(model_key: str = "qwen3-asr-0.6b", preload: bool = True) -> FastA
         finally:
             tmp_path.unlink(missing_ok=True)
 
-    @app.get("/models", response_model=list[ModelInfoResponse])
-    def list_models():
-        from voicemlx.core.model_hub import ModelHub, MODEL_CONFIGS
-        hub = ModelHub()
-        return [
-            ModelInfoResponse(
-                key=key,
-                repo_id=cfg["repo"],
-                cached=hub.is_available(key),
-                path=str(hub.get_model_path(key)),
-            )
-            for key, cfg in MODEL_CONFIGS.items()
-        ]
-
     @app.post("/unload")
     def unload():
-        app.state.engine = None
-        app.state.model_key = None
-        app.state.model_path = None
-        app.state.load_time = None
+        """Unload all models and free memory."""
+        if app.state.asr_engine:
+            app.state.asr_engine.unload()
+            app.state.asr_engine = None
+        if app.state.aligner_engine:
+            app.state.aligner_engine.unload()
+            app.state.aligner_engine = None
         try:
             import mlx.core as mx
             mx.clear_cache()
@@ -310,13 +341,16 @@ def main():
     import uvicorn
 
     parser = argparse.ArgumentParser(description="VoiceMLX STT Server")
-    parser.add_argument("--model", default="qwen3-asr-0.6b")
+    parser.add_argument("--asr-model", default="qwen3-asr-0.6b")
+    parser.add_argument("--aligner-model", default="qwen3-aligner-0.6b")
     parser.add_argument("--port", type=int, default=8080)
     parser.add_argument("--host", default="0.0.0.0")
-    parser.add_argument("--preload", default=True, type=bool)
     args = parser.parse_args()
 
-    application = create_app(model_key=args.model, preload=args.preload)
+    application = create_app(
+        asr_model_key=args.asr_model,
+        aligner_model_key=args.aligner_model,
+    )
 
     uvicorn.run(
         application,
