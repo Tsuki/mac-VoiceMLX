@@ -16,11 +16,6 @@ class ModelLoadError(VoiceMLXError):
     pass
 
 
-class AudioProcessingError(VoiceMLXError):
-    """音频处理失败"""
-    pass
-
-
 class ModelNotFoundError(VoiceMLXError):
     """模型未找到"""
     pass

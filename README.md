@@ -1,13 +1,6 @@
-# VoiceMLX Desktop
+# VoiceMLX
 
-本地离线语音转录工具，专为 macOS Apple Silicon 设计。
-
-## 功能特性
-
-- **隐私优先** - 音频数据全程本地处理，不上传任何服务器
-- **粤语原生支持** - 保留「呢個」「係」「喺」「冇」「邊度」等粤语正字
-- **中英夹杂优化** - 英文术语（Python、API、bug 等）完整保留
-- **Apple Silicon 加速** - 利用 MLX 框架发挥 GPU 统一内存优势
+本地离线语音转录 HTTP API 服务，为 macOS Apple Silicon 设计。
 
 ## 系统要求
 
@@ -28,98 +21,116 @@ WAV, M4A, MP3, FLAC, OGG
 
 ## 安装
 
-### 使用 uv（推荐）
-
 ```bash
 # 安装 uv（如果没有）
 curl -LsSf https://astral.sh/uv/install.sh | sh
 
-# 克隆项目
-cd macos-asr
-
 # 安装依赖
 uv sync
-
-# 运行应用
-uv run python -m voicemlx
-
-# 或激活虚拟环境后运行
-source .venv/bin/activate
-python -m voicemlx
 ```
 
-### 使用 pip
+## 启动服务
 
 ```bash
-# 克隆项目
-cd macos-asr
+# 启动服务器（默认 0.0.0.0:8080）
+uv run python -m voicemlx.server
 
-# 安装依赖
-pip install -r requirements.txt
-
-# 运行应用
-python -m voicemlx
+# 指定模型和端口
+uv run python -m voicemlx.server --model qwen3-asr-1.7b --port 9000
 ```
 
-### 打包为 macOS 应用
+首次启动后需先调用 `POST /startup` 加载模型。
+
+## API 端点
+
+| 方法 | 路径 | 说明 |
+|------|------|------|
+| `GET` | `/health` | 健康检查 |
+| `GET` | `/models` | 列出可用模型及缓存状态 |
+| `POST` | `/startup` | 加载/切换模型 |
+| `POST` | `/transcribe` | 上传音频文件转录 |
+| `POST` | `/transcribe/url` | 传入音频 URL 转录 |
+| `POST` | `/unload` | 卸载模型释放内存 |
+
+## curl 完整流程
 
 ```bash
-# 安装 briefcase
-uv add briefcase
+# 1. 启动服务器
+uv run python -m voicemlx.server
 
-# 本地开发模式
-briefcase dev
+# 2. 加载模型（首次调用任意端点前必须先调用）
+curl -X POST http://localhost:8080/startup
 
-# 构建 macOS 应用
-briefcase build
+# 3. 健康检查
+curl http://localhost:8080/health
+
+# 4. 转录本地文件
+# language: auto / yue / zh / en / ja / ko
+# output_format: txt / srt / vtt / json
+curl -X POST http://localhost:8080/transcribe \
+  -F "file=@audio.wav" \
+  -F "language=auto" \
+  -F "output_format=txt"
+
+# 5. 指定语言为粤语，输出 SRT 字幕
+curl -X POST http://localhost:8080/transcribe \
+  -F "file=@recording.m4a" \
+  -F "language=yue" \
+  -F "output_format=srt"
+
+# 6. 通过 URL 转录（服务器自动下载音频）
+curl -X POST http://localhost:8080/transcribe/url \
+  -F "url=https://example.com/audio.mp3" \
+  -F "language=zh" \
+  -F "output_format=json"
+
+# 7. 列出已缓存的模型
+curl http://localhost:8080/models
+
+# 8. 卸载模型释放内存
+curl -X POST http://localhost:8080/unload
+```
+
+## 响应格式
+
+```json
+{
+  "text": "转录文本内容...",
+  "language": "Chinese",
+  "duration": 125.3,
+  "processing_time": 8.4,
+  "rtf": 0.067,
+  "segments": [
+    {"text": "第一句。", "start": 0.0, "end": 3.2},
+    {"text": "第二句。", "start": 3.2, "end": 6.8}
+  ]
+}
 ```
 
 ## 项目结构
 
 ```
 voicemlx/
-├── main.py                    # 应用入口
-├── core/                      # 核心业务逻辑（无 Qt 依赖）
-│   ├── model_hub.py          # 模型下载与缓存管理
-│   ├── audio_processor.py    # 音频预处理
-│   ├── asr_engine.py         # MLX 推理引擎
-│   └── exceptions.py         # 异常定义
-├── ui/                        # PySide6 用户界面
-│   ├── main_window.py        # 主窗口
-│   ├── sidebar.py            # 侧边栏（模型/语言选择）
-│   ├── drop_zone.py          # 拖放区域
-│   ├── result_view.py        # 转录结果
-│   └── styles.py             # 样式常量
-├── worker/                    # Qt 后台线程
-│   └── transcription_worker.py
-└── utils/                     # 工具函数
-    └── settings.py           # QSettings 用户偏好
-```
-
-## 测试
-
-```bash
-# 运行所有测试
-pytest tests/ -v
-
-# 运行核心模块测试
-pytest tests/core/ -v
+├── server/
+│   └── main.py         # FastAPI HTTP 服务器
+└── core/
+    ├── asr_engine.py   # MLX 推理引擎 + SRT 智能切分
+    ├── model_hub.py    # 模型下载与缓存管理
+    └── exceptions.py   # 异常定义
 ```
 
 ## 技术栈
 
-- **UI**: PySide6 6.6+ (Qt Fusion)
-- **推理**: Apple MLX + Qwen3-ASR
+- **推理**: Apple MLX + mlx-audio + Qwen3-ASR
+- **HTTP**: FastAPI + Uvicorn
 - **音频**: soundfile + numpy
 - **模型管理**: huggingface-hub
-- **打包**: Briefcase
 
 ## 限制
 
 - 仅支持 Apple Silicon (ARM64)
-- 仅支持 GPTQ 4-bit 量化模型
-- 仅支持文件转录（无实时麦克风输入）
-- 单文件转录最长 2 小时
+- 单文件转录最长 30 分钟
+- 无内置认证，需自行处理
 
 ## 许可证
 

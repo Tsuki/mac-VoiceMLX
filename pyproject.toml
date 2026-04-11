@@ -5,41 +5,16 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "voicemlx"
 version = "0.1.0"
-description = "VoiceMLX Desktop - 本地离线语音转录工具"
+description = "VoiceMLX - 本地离线语音转录 HTTP API 服务"
 requires-python = ">=3.10"
 
 dependencies = [
-    "pyside6>=6.6.0,<7.0.0",
-    "soundfile>=0.12.0",
-    "numpy>=1.26.0",
-    "huggingface-hub>=0.20.0",
-    "sentencepiece>=0.2.0",
     "mlx-audio>=0.1.0",
+    "soundfile>=0.12.0",
+    "huggingface-hub>=0.20.0",
     "fastapi>=0.115.0",
     "uvicorn[standard]>=0.30.0",
     "python-multipart>=0.0.20",
     "pydantic>=2.0.0",
+    "httpx>=0.25.0",
 ]
-
-[tool.briefcase]
-project_name = "VoiceMLX"
-bundle = "com.voicemlx"
-
-[tool.briefcase.app.voicemlx]
-formal_name = "VoiceMLX"
-name = "voicemlx"
-icon = "src/voicemlx/resources/icon"
-sources = ["src/voicemlx"]
-license = {file = "LICENSE"}
-
-[tool.briefcase.app.voicemlx.macOS]
-requires = [
-    "mlx>=0.18.0",
-    "mlx-audio>=0.1.0",
-]
-min_os_version = "14.0"
-universal_build = false
-
-[tool.briefcase.app.voicemlx.macOS.info]
-LSMinimumSystemVersion = "14.0"
-NSHumanReadableCopyright = "Copyright 2026 VoiceMLX"

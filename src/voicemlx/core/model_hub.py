@@ -32,8 +32,7 @@ class ModelHub:
 
     def __init__(self, cache_dir: Optional[Path] = None) -> None:
         if cache_dir is None:
-            from voicemlx.utils.settings import get_app_cache_dir
-            cache_dir = get_app_cache_dir() / "models"
+            cache_dir = Path.home() / "Library" / "Application Support" / "VoiceMLX" / "models"
 
         self._cache_dir = cache_dir
         self._cache_dir.mkdir(parents=True, exist_ok=True)
