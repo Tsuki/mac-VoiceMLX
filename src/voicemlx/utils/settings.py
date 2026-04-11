@@ -2,15 +2,14 @@
 from pathlib import Path
 from typing import Optional
 
-from PySide6.QtCore import QSettings
-
 
 APP_NAME = "VoiceMLX"
 APP_ORG = "VoiceMLX"
 
 
-def get_settings() -> QSettings:
-    """获取 QSettings 实例"""
+def get_settings():
+    """获取 QSettings 实例（lazy import 以避免非 Qt 環境失敗）"""
+    from PySide6.QtCore import QSettings
     return QSettings(APP_ORG, APP_NAME)
 
 
