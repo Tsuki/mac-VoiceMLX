@@ -59,8 +59,8 @@ class ModelHub:
         model_path = self.get_model_path(model_key)
         if not model_path.exists():
             return False
-        # mlx-audio 需要 config.json 和模型權重文件
-        required = ["config.json"]
+        # mlx-audio 需要 model.safetensors 和 index.json 來加載量化模型
+        required = ["model.safetensors", "model.safetensors.index.json"]
         return all((model_path / f).exists() for f in required)
 
     def download(
@@ -105,7 +105,8 @@ class ModelHub:
             snapshot_download(
                 repo_id=repo_id,
                 local_dir=str(model_path),
-                allow_patterns=["*.safetensors", "*.json", "*.txt", "*.model"],
+                # 不使用 allow_patterns 限制——safetensors 模型必須保持
+                # model.safetensors.index.json 才能正確加載量化權重
                 ignore_patterns=["*.bin", "*.msgpack", "*.h5"],
                 resume_download=True,
             )

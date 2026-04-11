@@ -294,10 +294,10 @@ class ASREngine:
             raise ModelLoadError(msg)
 
         try:
-            from mlx_audio.stt import load as mlx_load
-            # mlx-audio 的 load() 接受本地路徑或 HF repo ID
-            # 第一次自動下載到 HF 緩存，之後從本地加載
-            self._session = mlx_load(str(model_path))
+            from mlx_audio.stt.utils import load_model
+            # 使用官方 utils load_model — 支援本地路徑和 HF repo ID
+            # 會自動處理量化權重格式兼容問題
+            self._session = load_model(str(model_path))
             self._model_path = model_path
             if completion_callback:
                 completion_callback(True, "")
