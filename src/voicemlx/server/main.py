@@ -13,7 +13,63 @@ from functools import partial
 from pathlib import Path
 from typing import Literal
 
+import subprocess
 import soundfile as sf
+
+_FFMPEG_AVAILABLE = None  # lazily checked
+
+
+def _ffmpeg_check() -> bool:
+    global _FFMPEG_AVAILABLE
+    if _FFMPEG_AVAILABLE is None:
+        result = subprocess.run(
+            ["ffmpeg", "-version"], capture_output=True, text=True, timeout=5,
+        )
+        _FFMPEG_AVAILABLE = result.returncode == 0
+    return _FFMPEG_AVAILABLE
+
+
+def _get_duration_ffprobe(path: Path) -> float:
+    """Get audio duration using ffprobe (handles M4A/AAC when soundfile can't)."""
+    if not _ffmpeg_check():
+        return 0.0
+    try:
+        result = subprocess.run(
+            [
+                "ffprobe", "-v", "error",
+                "-show_entries", "format=duration",
+                "-of", "default=noprint_wrappers=1:nokey=1",
+                str(path),
+            ],
+            capture_output=True, text=True, timeout=10,
+        )
+        if result.returncode == 0:
+            return float(result.stdout.strip())
+    except Exception:
+        pass
+    return 0.0
+
+
+def _convert_to_wav(src: Path) -> Path:
+    """Convert M4A/AAC to WAV using ffmpeg (when soundfile can't read the file)."""
+    if not _ffmpeg_check():
+        raise RuntimeError(
+            "ffmpeg is not available — cannot convert M4A/AAC files. "
+            "Please install ffmpeg or use a WAV/OGG/FLAC audio file."
+        )
+    wav_path = src.with_suffix(".wav")
+    subprocess.run(
+        [
+            "ffmpeg", "-y", "-i", str(src),
+            "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le",
+            str(wav_path),
+        ],
+        capture_output=True, text=True, timeout=300,
+        check=True,
+    )
+    return wav_path
+
+
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -167,17 +223,33 @@ def create_app(asr_model_key: str = "qwen3-asr-1.7b") -> FastAPI:
             tmp.write(content)
             tmp_path = Path(tmp.name)
 
+        # Track files that need cleanup
+        converted_wav = None
+
         try:
-            info = sf.info(str(tmp_path))
-            duration = info.frames / info.samplerate
-            if duration > 30 * 60:
-                raise HTTPException(413, f"Audio too long: {duration:.0f}s (max 30 min)")
+            # Try soundfile first; fall back to ffprobe for duration
+            try:
+                info = sf.info(str(tmp_path))
+                duration = info.frames / info.samplerate
+                process_path = tmp_path
+            except Exception:
+                # soundfile can't read this format (e.g., M4A/AAC without libav)
+                duration = _get_duration_ffprobe(tmp_path)
+                if duration <= 0:
+                    if not _ffmpeg_check():
+                        raise HTTPException(415, f"Unsupported audio format '{suffix}' — ffmpeg is required to decode this file type but is not installed.")
+                    raise HTTPException(415, f"Unsupported audio format or unreadable file: {suffix}")
+                # Convert to WAV for MLX
+                process_path = _convert_to_wav(tmp_path)
+                converted_wav = process_path
+                if duration > 30 * 60:
+                    raise HTTPException(413, f"Audio too long: {duration:.0f}s (max 30 min)")
 
             loop = asyncio.get_running_loop()
             t0 = time.time()
             result = await loop.run_in_executor(
                 _executor,
-                partial(_sync_transcribe, tmp_path, language, output_format),
+                partial(_sync_transcribe, process_path, language, output_format),
             )
 
             elapsed = time.time() - t0
@@ -202,6 +274,8 @@ def create_app(asr_model_key: str = "qwen3-asr-1.7b") -> FastAPI:
             )
         finally:
             tmp_path.unlink(missing_ok=True)
+            if converted_wav and converted_wav != tmp_path:
+                converted_wav.unlink(missing_ok=True)
 
     @app.post("/unload")
     def unload():
