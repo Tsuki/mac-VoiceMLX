@@ -91,8 +91,8 @@ class TranscriptionWorker(QThread):
                 self._cleanup()
                 return
 
-            # 3. 预处理音频
-            self.progress_changed.emit(0.0, "处理音频...")
+            # 3. 验证音频文件
+            self.progress_changed.emit(0.0, "验证音频...")
             audio_path = Path(self._file_path)
             is_valid, error_msg = self._audio_processor.validate_file(audio_path)
             if not is_valid:
@@ -102,7 +102,25 @@ class TranscriptionWorker(QThread):
                 })
                 return
 
-            audio = self._audio_processor.preprocess(audio_path, preview=self._preview)
+            # Preview 模式：复制前60秒到临时文件
+            import tempfile
+            if self._preview:
+                tmp = tempfile.NamedTemporaryFile(suffix=".wav", delete=False)
+                tmp.close()
+                try:
+                    import subprocess
+                    subprocess.run(
+                        ["ffmpeg", "-y", "-i", str(audio_path), "-ss", "0",
+                         "-t", "60", "-acodec", "pcm_s16le", tmp.name],
+                        check=True, capture_output=True
+                    )
+                    audio_path = Path(tmp.name)
+                except subprocess.CalledProcessError as e:
+                    self.transcription_finished.emit({
+                        "error": True,
+                        "message": f"预览模式处理失败: {e}"
+                    })
+                    return
 
             # 4. 执行转录
             self.transcription_started.emit()
@@ -117,7 +135,7 @@ class TranscriptionWorker(QThread):
                 self.transcription_finished.emit(clean_result)
 
             self._asr_engine.transcribe(
-                audio,
+                audio_path,
                 self._language,
                 self._output_format,
                 completion_callback=transcription_callback,

@@ -60,7 +60,7 @@ def test_model_session(model_path: Path):
 def test_transcribe_30s(session, audio_path: Path):
     """Test 3: Transcribe 30 seconds"""
     print("\n" + "=" * 50)
-    print("TEST 3: Transcribe 30s Audio")
+    print("TEST 3: Transcribe 30s Audio (direct file path)")
     print("=" * 50)
 
     # Test with Cantonese
@@ -89,6 +89,7 @@ def test_transcribe_30s(session, audio_path: Path):
             print(f"Segments: {len(segments)}")
             if segments:
                 print(f"  First segment: {segments[0]}")
+                print(f"  Last segment: {segments[-1]}")
 
         except Exception as e:
             print(f"Error: {e}")
@@ -123,8 +124,8 @@ def test_full_pipeline():
     sf.write(str(test_audio), audio_30s, 16000)
     print(f"Created test audio: {test_audio}")
 
-    # Transcribe
-    print("Transcribing (with 30s silence — expect empty result)...")
+    # Transcribe with file path
+    print("Transcribing with file path...")
     result = engine.transcribe(
         test_audio,
         language="Cantonese",

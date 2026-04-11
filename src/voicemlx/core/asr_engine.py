@@ -319,7 +319,7 @@ class ASREngine:
 
     def transcribe(
         self,
-        audio_input: Union[Path, np.ndarray],
+        audio_path: Path,
         language: str = "auto",
         output_format: str = "txt",
         completion_callback: Optional[Callable[[dict], None]] = None,
@@ -328,7 +328,8 @@ class ASREngine:
         """執行語音轉錄
 
         Args:
-            audio_input: 音頻文件路徑或 numpy array（mlx-audio 自己處理重採樣）
+            audio_path: 音頻文件路徑（支持 WAV/M4A/MP3/FLAC/OGG）
+                        mlx-audio 內部處理重採樣到 16kHz 單聲道
             language: 語言代碼 (auto/yue/zh/en/ja/ko)
             output_format: 輸出格式 (txt/srt/vtt/json)
             completion_callback: 完成回調
@@ -353,8 +354,9 @@ class ASREngine:
         _progress(0.1, "開始轉錄...")
 
         try:
+            # 直接傳文件路徑，讓 mlx-audio 內部處理音頻載入和重採樣
             result = self._session.generate(
-                str(audio_input),
+                str(audio_path),
                 language=lang,
             )
         except Exception as e:
@@ -367,7 +369,7 @@ class ASREngine:
         segments = result.segments if hasattr(result, "segments") and result.segments else []
 
         elapsed = time.time() - start_time
-        duration = self._get_audio_duration(audio_input)
+        duration = self._get_audio_duration(audio_path)
         rtf = elapsed / duration if duration > 0 else 0
 
         output: dict[str, Any] = {
@@ -390,15 +392,11 @@ class ASREngine:
 
         return output
 
-    def _get_audio_duration(self, audio_input: Union[Path, np.ndarray]) -> float:
+    def _get_audio_duration(self, audio_path: Path) -> float:
         """獲取音頻時長（秒）"""
         try:
-            # np.ndarray: 已知 16kHz，時長 = len / 16000
-            if isinstance(audio_input, np.ndarray):
-                return len(audio_input) / 16000.0
-            # Path: 從文件讀取
             import soundfile as sf
-            info = sf.info(str(audio_input))
+            info = sf.info(str(audio_path))
             return info.frames / info.samplerate
         except Exception:
             return 0.0
