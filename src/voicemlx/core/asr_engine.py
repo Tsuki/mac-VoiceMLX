@@ -366,6 +366,9 @@ class ASREngine:
 
         text = result.text if hasattr(result, "text") else str(result)
         detected_lang = result.language if hasattr(result, "language") else language
+        # Normalize to str (mlx-audio may return a list)
+        if isinstance(detected_lang, list):
+            detected_lang = detected_lang[0] if detected_lang else language
         segments = result.segments if hasattr(result, "segments") and result.segments else []
 
         elapsed = time.time() - start_time
