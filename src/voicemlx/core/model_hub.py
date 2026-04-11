@@ -9,18 +9,34 @@ from voicemlx.core.exceptions import ModelDownloadError, ModelNotFoundError
 
 
 # mlx-community 預量化模型（mlx-audio 直接支持）
-MODEL_CONFIGS = {
-    "qwen3-asr-0.6b": {
-        "repo": "mlx-community/Qwen3-ASR-0.6B-8bit",
-        "size_mb": 1200,
-        "description": "輕量版 — 8GB Mac",
-    },
-    "qwen3-asr-1.7b": {
-        "repo": "mlx-community/Qwen3-ASR-1.7B-8bit",
-        "size_mb": 3600,
-        "description": "標準版 — 16GB Mac",
-    },
+MODEL_CONFIGS: dict[str, dict] = {}
+ALIGNER_CONFIGS: dict[str, dict] = {}
+
+# ASR models
+MODEL_CONFIGS["qwen3-asr-0.6b"] = {
+    "repo": "mlx-community/Qwen3-ASR-0.6B-8bit",
+    "size_mb": 1200,
+    "description": "輕量版 — 8GB Mac",
 }
+MODEL_CONFIGS["qwen3-asr-1.7b"] = {
+    "repo": "mlx-community/Qwen3-ASR-1.7B-8bit",
+    "size_mb": 3600,
+    "description": "標準版 — 16GB Mac",
+}
+
+# Forced alignment models (mlx-audio Qwen3-ForcedAligner)
+ALIGNER_CONFIGS["qwen3-aligner-0.6b"] = {
+    "repo": "mlx-community/Qwen3-ForcedAligner-0.6B-8bit",
+    "size_mb": 1200,
+    "description": "強對齊 — 8GB Mac",
+}
+ALIGNER_CONFIGS["qwen3-aligner-1.7b"] = {
+    "repo": "mlx-community/Qwen3-ForcedAligner-1.7B-8bit",
+    "size_mb": 3600,
+    "description": "強對齊 — 16GB Mac",
+}
+
+ALL_CONFIGS = {**MODEL_CONFIGS, **ALIGNER_CONFIGS}
 
 
 class ModelHub:
@@ -43,15 +59,15 @@ class ModelHub:
 
     def get_model_path(self, model_key: str) -> Path:
         """獲取模型本地緩存路徑"""
-        if model_key not in MODEL_CONFIGS:
+        if model_key not in ALL_CONFIGS:
             raise ModelNotFoundError(f"未知模型: {model_key}")
         return self._cache_dir / model_key
 
     def get_repo_id(self, model_key: str) -> str:
         """獲取模型的 HuggingFace repo ID"""
-        if model_key not in MODEL_CONFIGS:
+        if model_key not in ALL_CONFIGS:
             raise ModelNotFoundError(f"未知模型: {model_key}")
-        return MODEL_CONFIGS[model_key]["repo"]
+        return ALL_CONFIGS[model_key]["repo"]
 
     def is_available(self, model_key: str) -> bool:
         """檢查模型是否已緩存本地"""
@@ -61,6 +77,10 @@ class ModelHub:
         # mlx-audio 需要 model.safetensors 和 index.json 來加載量化模型
         required = ["model.safetensors", "model.safetensors.index.json"]
         return all((model_path / f).exists() for f in required)
+
+    def is_aligner(self, model_key: str) -> bool:
+        """判斷是否為 alignment 模型"""
+        return model_key in ALIGNER_CONFIGS
 
     def download(
         self,
@@ -84,7 +104,7 @@ class ModelHub:
         Raises:
             ModelDownloadError: 下載失敗
         """
-        if model_key not in MODEL_CONFIGS:
+        if model_key not in ALL_CONFIGS:
             raise ModelNotFoundError(f"未知模型: {model_key}")
 
         repo_id = self.get_repo_id(model_key)
@@ -123,7 +143,7 @@ class ModelHub:
     def get_storage_used(self) -> float:
         """獲取已用緩存空間 (MB)"""
         total = 0.0
-        for model_key in MODEL_CONFIGS:
+        for model_key in ALL_CONFIGS:
             path = self.get_model_path(model_key)
             if path.exists():
                 for f in path.rglob("*"):

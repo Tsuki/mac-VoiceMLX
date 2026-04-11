@@ -47,3 +47,4 @@ models/
 # Temporary
 *.tmp
 .mypy_cache/
+test_sample_30s.wav

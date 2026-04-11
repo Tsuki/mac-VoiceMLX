@@ -267,12 +267,36 @@ def _build_srt_from_segments(segments: list[dict]) -> str:
 
 # ─── ASREngine ─────────────────────────────────────────────────────────────────
 
+def _ms_to_timestr(ms: int) -> str:
+    """ms -> 00:00:00,000"""
+    ms = max(0, ms)
+    h = ms // 3600000
+    m = (ms % 3600000) // 60000
+    s = (ms % 60000) // 1000
+    ms = ms % 1000
+    return f"{h:02d}:{m:02d}:{s:02d},{ms:03d}"
+
+
+def _build_srt_from_alignment(items: list) -> str:
+    """從 word-level alignment 結果構建 SRT"""
+    lines = []
+    for i, item in enumerate(items, 1):
+        start_ms = int(item.start_time * 1000)
+        end_ms = int(item.end_time * 1000)
+        lines.append(f"{i}")
+        lines.append(f"{_ms_to_timestr(start_ms)} --> {_ms_to_timestr(end_ms)}")
+        lines.append(item.text)
+        lines.append("")
+    return "\n".join(lines)
+
+
 class ASREngine:
     """MLX ASR 推理引擎 — 基於 mlx-audio"""
 
     def __init__(self) -> None:
         self._session: Any = None
         self._model_path: Optional[Path] = None
+        self._aligner: Any = None  # AlignerEngine instance
 
     @property
     def is_loaded(self) -> bool:
@@ -315,11 +339,16 @@ class ASREngine:
         except Exception:
             pass
 
+    def set_aligner(self, aligner: Any) -> None:
+        """注入 AlignerEngine 實例"""
+        self._aligner = aligner
+
     def transcribe(
         self,
         audio_path: Path,
         language: str = "auto",
         output_format: str = "txt",
+        alignment: bool = False,
         completion_callback: Optional[Callable[[dict], None]] = None,
         progress_callback: Optional[Callable[[float, str], None]] = None,
     ) -> dict:
@@ -381,12 +410,33 @@ class ASREngine:
             "rtf": rtf,
         }
 
-        # SRT 輸出：使用 mlx-audio 的 segments 時間戳
-        if output_format in ("srt", "vtt") and segments:
-            srt_content = _build_srt_from_segments(segments)
-            # 應用智能句子切分
-            output["srt"] = _enhance_srt_sentence_split(srt_content)
-            output["text"] = output["srt"]
+        # SRT 輸出：優先使用 word-level alignment，否則 fallback 到 sentence-level
+        if output_format in ("srt", "vtt"):
+            if alignment and self._aligner is not None and text:
+                try:
+                    _progress(0.5, "執行 word-level 強對齊...")
+                    aligned_items = self._aligner.align(
+                        audio_path, text, language=lang
+                    )
+                    srt_content = _build_srt_from_alignment(aligned_items)
+                    output["srt"] = srt_content
+                    output["text"] = srt_content
+                    output["alignment"] = [
+                        {"text": item.text, "start": item.start_time, "end": item.end_time}
+                        for item in aligned_items
+                    ]
+                except Exception as e:
+                    # Alignment 失敗時 fallback 到 sentence-level
+                    import warnings
+                    warnings.warn(f"Alignment failed, using sentence-level: {e}")
+                    if segments:
+                        srt_content = _build_srt_from_segments(segments)
+                        output["srt"] = _enhance_srt_sentence_split(srt_content)
+                        output["text"] = output["srt"]
+            elif segments:
+                srt_content = _build_srt_from_segments(segments)
+                output["srt"] = _enhance_srt_sentence_split(srt_content)
+                output["text"] = output["srt"]
 
         if completion_callback:
             completion_callback(output)
