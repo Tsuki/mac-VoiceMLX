@@ -410,20 +410,29 @@ class ASREngine:
             "rtf": rtf,
         }
 
-        # SRT 輸出：優先使用 word-level alignment，否則 fallback 到 sentence-level
+        # SRT 輸出：優先使用 sentence-level alignment，否則 fallback 到 sentence-level
         if output_format in ("srt", "vtt"):
             if alignment and self._aligner is not None and text:
                 try:
-                    _progress(0.5, "執行 word-level 強對齊...")
-                    aligned_items = self._aligner.align(
+                    _progress(0.5, "執行 sentence-level 強對齊...")
+                    aligned_sentences = self._aligner.align_sentences(
                         audio_path, text, language=lang
                     )
-                    srt_content = _build_srt_from_alignment(aligned_items)
-                    output["srt"] = srt_content
-                    output["text"] = srt_content
+                    # 轉為 segments 格式，餵給 _enhance_srt_sentence_split 做智能切分
+                    aligned_segments = [
+                        {
+                            "start": item.start_time,
+                            "end": item.end_time,
+                            "text": item.text,
+                        }
+                        for item in aligned_sentences
+                    ]
+                    srt_content = _build_srt_from_segments(aligned_segments)
+                    output["srt"] = _enhance_srt_sentence_split(srt_content)
+                    output["text"] = output["srt"]
                     output["alignment"] = [
                         {"text": item.text, "start": item.start_time, "end": item.end_time}
-                        for item in aligned_items
+                        for item in aligned_sentences
                     ]
                 except Exception as e:
                     # Alignment 失敗時 fallback 到 sentence-level
