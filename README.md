@@ -14,6 +14,8 @@
 |------|----------|----------|
 | Qwen3-ASR 0.6B | ~2GB | 8GB Mac / 快速原型 |
 | Qwen3-ASR 1.7B | ~12GB | 16GB Mac / 生产环境 |
+| Qwen3-Aligner 0.6B | ~2GB | 8GB Mac / 精準時間戳 |
+| Qwen3-Aligner 1.7B | ~12GB | 16GB Mac / 精準時間戳 |
 
 ## 支持的音频格式
 
@@ -35,19 +37,16 @@ uv sync
 # 启动服务器（默认 0.0.0.0:8080）
 uv run python -m voicemlx.server
 
-# 指定模型和端口
-uv run python -m voicemlx.server --model qwen3-asr-1.7b --port 9000
+# 指定模型
+uv run python -m voicemlx.server --asr-model qwen3-asr-1.7b --aligner-model qwen3-aligner-1.7b
 ```
-
-首次启动后需先调用 `POST /startup` 加载模型。
 
 ## API 端点
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
-| `GET` | `/health` | 健康检查 |
-| `GET` | `/models` | 列出可用模型及缓存状态 |
-| `POST` | `/startup` | 加载/切换模型 |
+| `GET` | `/health` | 健康检查 + 模型加载状态 |
+| `POST` | `/download/{model_key}` | 下载模型到本地缓存 |
 | `POST` | `/transcribe` | 上传音频文件转录 |
 | `POST` | `/transcribe/url` | 传入音频 URL 转录 |
 | `POST` | `/unload` | 卸载模型释放内存 |
@@ -58,8 +57,9 @@ uv run python -m voicemlx.server --model qwen3-asr-1.7b --port 9000
 # 1. 启动服务器
 uv run python -m voicemlx.server
 
-# 2. 加载模型（首次调用任意端点前必须先调用）
-curl -X POST http://localhost:8080/startup
+# 2. 下载模型（首次使用前必须先下载）
+curl -X POST http://localhost:8080/download/qwen3-asr-0.6b
+curl -X POST http://localhost:8080/download/qwen3-aligner-0.6b
 
 # 3. 健康检查
 curl http://localhost:8080/health
@@ -78,14 +78,18 @@ curl -X POST http://localhost:8080/transcribe \
   -F "language=yue" \
   -F "output_format=srt"
 
-# 6. 通过 URL 转录（服务器自动下载音频）
+# 6. 开启 Forced Alignment（精準句子時間戳）
+curl -X POST http://localhost:8080/transcribe \
+  -F "file=@audio.wav" \
+  -F "language=zh" \
+  -F "output_format=srt" \
+  -F "alignment=true"
+
+# 7. 通过 URL 转录
 curl -X POST http://localhost:8080/transcribe/url \
   -F "url=https://example.com/audio.mp3" \
   -F "language=zh" \
   -F "output_format=json"
-
-# 7. 列出已缓存的模型
-curl http://localhost:8080/models
 
 # 8. 卸载模型释放内存
 curl -X POST http://localhost:8080/unload
@@ -95,14 +99,14 @@ curl -X POST http://localhost:8080/unload
 
 ```json
 {
-  "text": "转录文本内容...",
+  "text": "说这家车厂要做F一同款动力单元，\n一下又传那家车厂要收购F一车队...",
   "language": "Chinese",
-  "duration": 125.3,
-  "processing_time": 8.4,
-  "rtf": 0.067,
+  "duration": 30.0,
+  "processing_time": 2.8,
+  "rtf": 0.093,
   "segments": [
-    {"text": "第一句。", "start": 0.0, "end": 3.2},
-    {"text": "第二句。", "start": 3.2, "end": 6.8}
+    {"text": "说这家车厂要做F一同款动力单元，", "start": 0.13, "end": 5.42},
+    {"text": "一下又传那家车厂要收购F一车队，", "start": 5.58, "end": 10.21}
   ]
 }
 ```
@@ -114,16 +118,17 @@ voicemlx/
 ├── server/
 │   └── main.py         # FastAPI HTTP 服务器
 └── core/
-    ├── asr_engine.py   # MLX 推理引擎 + SRT 智能切分
-    ├── model_hub.py    # 模型下载与缓存管理
-    └── exceptions.py   # 异常定义
+    ├── asr_engine.py      # MLX ASR 推理引擎 + SRT 生成
+    ├── aligner_engine.py  # MLX Forced Alignment 引擎
+    ├── model_hub.py       # 模型下载与缓存管理
+    └── exceptions.py      # 异常定义
 ```
 
 ## 技术栈
 
-- **推理**: Apple MLX + mlx-audio + Qwen3-ASR
+- **推理**: Apple MLX + mlx-audio + Qwen3-ASR + Qwen3-ForcedAligner
 - **HTTP**: FastAPI + Uvicorn
-- **音频**: soundfile + numpy
+- **音频**: soundfile
 - **模型管理**: huggingface-hub
 
 ## 限制

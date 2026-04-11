@@ -63,7 +63,7 @@ class AlignerEngine:
         text: str,
         language: str = "auto",
     ) -> list[AlignmentResult]:
-        """對齊音頻與文字，返回 sentence-level 時間戳
+        """對齊音頻與文字，返回 word-level 時間戳列表
 
         Args:
             audio_path: 音頻文件路徑
@@ -71,7 +71,7 @@ class AlignerEngine:
             language: 語言代碼
 
         Returns:
-            list[AlignmentResult] — 每個句子一個，包含 start/end 時間（秒）
+            list[AlignmentResult] — 每個 word/char 一個，包含 start/end 時間（秒）
         """
         if self._model is None:
             raise RuntimeError("模型未載入")
@@ -86,7 +86,6 @@ class AlignerEngine:
             language=lang,
         )
 
-        # mlx-audio 的 Qwen3-ForcedAligner 返回 AlignmentResult 列表
         items = []
         for item in result:
             items.append(AlignmentResult(
@@ -96,3 +95,66 @@ class AlignerEngine:
             ))
 
         return items
+
+    def align_sentences(
+        self,
+        audio_path: Path,
+        text: str,
+        language: str = "auto",
+    ) -> list[AlignmentResult]:
+        """對齊音頻與文字，返回 sentence-level 時間戳
+
+        mlx-audio 返回逐字 timestamps（每個 char/word 一個），
+        本方法將其按句子分組，合拼為 sentence-level 段。
+
+        Args:
+            audio_path: 音頻文件路徑
+            text: ASR 識別出的完整文字
+            language: 語言代碼
+
+        Returns:
+            list[AlignmentResult] — 每個句子一個，包含 start/end 時間（秒）
+        """
+        items = self.align(audio_path, text, language)
+
+        # 句子結束標記
+        SENTENCE_END = frozenset('。！？；?!')
+        CLAUSE_SEP = frozenset('，、')
+
+        sentences: list[AlignmentResult] = []
+        current_text = ""
+        current_start = 0.0
+        current_end = 0.0
+
+        for item in items:
+            char = item.text
+            is_end = char in SENTENCE_END
+            is_sep = char in CLAUSE_SEP
+
+            if not current_text:
+                current_start = item.start_time
+
+            current_text += char
+            current_end = item.end_time
+
+            if is_end:
+                # 句號：結束當前句
+                sentences.append(AlignmentResult(
+                    text=current_text,
+                    start_time=current_start,
+                    end_time=current_end,
+                ))
+                current_text = ""
+            elif is_sep:
+                # 逗號/頓號：緩存當前積累，但不切句
+                pass
+
+        # 尾部殘留
+        if current_text:
+            sentences.append(AlignmentResult(
+                text=current_text,
+                start_time=current_start,
+                end_time=current_end,
+            ))
+
+        return sentences
