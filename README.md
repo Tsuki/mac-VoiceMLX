@@ -12,10 +12,11 @@
 
 | 模型 | 内存占用 | 适用场景 |
 |------|----------|----------|
-| Qwen3-ASR 0.6B | ~2GB | 8GB Mac / 快速原型 |
 | Qwen3-ASR 1.7B | ~12GB | 16GB Mac / 生产环境 |
-| Qwen3-Aligner 0.6B | ~2GB | 8GB Mac / 精準時間戳 |
-| Qwen3-Aligner 1.7B | ~12GB | 16GB Mac / 精準時間戳 |
+| Qwen3-ASR 0.6B | ~2GB | 8GB Mac / 快速原型 |
+| Qwen3-Aligner 0.6B | ~2GB | 精準句子時間戳（自动启用） |
+
+> Aligner 固定为 0.6B。当 `output_format` 为 `srt` 或 `json` 时，Alignment 自动触发。
 
 ## 支持的音频格式
 
@@ -34,11 +35,11 @@ uv sync
 ## 启动服务
 
 ```bash
-# 启动服务器（默认 0.0.0.0:8080）
+# 启动服务器（默认 0.0.0.0:8080，ASR 默认 1.7B）
 uv run python -m voicemlx.server
 
 # 指定模型
-uv run python -m voicemlx.server --asr-model qwen3-asr-1.7b --aligner-model qwen3-aligner-1.7b
+uv run python -m voicemlx.server --asr-model qwen3-asr-0.6b
 ```
 
 ## API 端点
@@ -46,9 +47,9 @@ uv run python -m voicemlx.server --asr-model qwen3-asr-1.7b --aligner-model qwen
 | 方法 | 路径 | 说明 |
 |------|------|------|
 | `GET` | `/health` | 健康检查 + 模型加载状态 |
+| `GET` | `/models` | 列出可用模型及缓存状态 |
 | `POST` | `/download/{model_key}` | 下载模型到本地缓存 |
 | `POST` | `/transcribe` | 上传音频文件转录 |
-| `POST` | `/transcribe/url` | 传入音频 URL 转录 |
 | `POST` | `/unload` | 卸载模型释放内存 |
 
 ## curl 完整流程
@@ -58,36 +59,32 @@ uv run python -m voicemlx.server --asr-model qwen3-asr-1.7b --aligner-model qwen
 uv run python -m voicemlx.server
 
 # 2. 下载模型（首次使用前必须先下载）
-curl -X POST http://localhost:8080/download/qwen3-asr-0.6b
+curl -X POST http://localhost:8080/download/qwen3-asr-1.7b
 curl -X POST http://localhost:8080/download/qwen3-aligner-0.6b
 
 # 3. 健康检查
 curl http://localhost:8080/health
 
-# 4. 转录本地文件
-# language: auto / yue / zh / en / ja / ko
-# output_format: txt / srt / vtt / json
+# 4. 查看可用模型
+curl http://localhost:8080/models
+
+# 5. 转录本地文件（纯文字）
+# language: auto / yue / zh / en
+# output_format: txt / srt / json
 curl -X POST http://localhost:8080/transcribe \
   -F "file=@audio.wav" \
   -F "language=auto" \
   -F "output_format=txt"
 
-# 5. 指定语言为粤语，输出 SRT 字幕
+# 6. 粤语转录，输出 SRT 字幕（自动启用 sentence-level alignment）
 curl -X POST http://localhost:8080/transcribe \
   -F "file=@recording.m4a" \
   -F "language=yue" \
   -F "output_format=srt"
 
-# 6. 开启 Forced Alignment（精準句子時間戳）
+# 7. JSON 输出（包含句子级时间戳）
 curl -X POST http://localhost:8080/transcribe \
   -F "file=@audio.wav" \
-  -F "language=zh" \
-  -F "output_format=srt" \
-  -F "alignment=true"
-
-# 7. 通过 URL 转录
-curl -X POST http://localhost:8080/transcribe/url \
-  -F "url=https://example.com/audio.mp3" \
   -F "language=zh" \
   -F "output_format=json"
 
@@ -110,6 +107,8 @@ curl -X POST http://localhost:8080/unload
   ]
 }
 ```
+
+> `segments` 在 `txt` 格式时为 ASR 原始 word-level 时间戳；在 `srt` / `json` 时为 Aligner sentence-level 精準时间戳。
 
 ## 项目结构
 
