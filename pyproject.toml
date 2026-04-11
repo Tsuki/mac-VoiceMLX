@@ -14,7 +14,7 @@ dependencies = [
     "numpy>=1.26.0",
     "huggingface-hub>=0.20.0",
     "sentencepiece>=0.2.0",
-    "mlx-qwen3-asr>=0.3.0",
+    "mlx-audio>=0.1.0",
 ]
 
 [tool.briefcase]
@@ -31,7 +31,7 @@ license = {file = "LICENSE"}
 [tool.briefcase.app.voicemlx.macOS]
 requires = [
     "mlx>=0.18.0",
-    "mlx-lm>=0.19.0,<0.20.0",
+    "mlx-audio>=0.1.0",
 ]
 min_os_version = "14.0"
 universal_build = false
