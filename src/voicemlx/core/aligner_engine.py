@@ -1,4 +1,5 @@
 """VoiceMLX Forced Alignment 引擎 — 基於 mlx-audio Qwen3-ForcedAligner"""
+
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional, Any
@@ -9,9 +10,10 @@ from voicemlx.core.exceptions import ModelLoadError
 @dataclass
 class AlignmentResult:
     """單個對齊結果"""
+
     text: str
     start_time: float  # 秒
-    end_time: float    # 秒
+    end_time: float  # 秒
 
 
 class AlignerEngine:
@@ -28,14 +30,15 @@ class AlignerEngine:
     def load(self, model_key: str, model_path: Path) -> None:
         """加載 ForcedAligner 模型
 
-        使用 mlx_audio.tta.utils.load_model（Text-To-Audio 模組），
-        與 ASR 的 stt.utils.load_model 是不同模組。
+        使用 mlx_audio.stt.utils.load_model，
+        與 ASR 使用相同模組。
         """
         if not model_path.exists():
             raise ModelLoadError(f"模型路徑不存在: {model_path}")
 
         try:
-            from mlx_audio.tta.utils import load_model
+            from mlx_audio.stt.utils import load_model
+
             self._session = load_model(str(model_path))
             self._model_path = model_path
         except Exception as e:
@@ -47,6 +50,7 @@ class AlignerEngine:
         self._model_path = None
         try:
             import mlx.core as mx
+
             mx.clear_cache()
         except Exception:
             pass
@@ -79,11 +83,13 @@ class AlignerEngine:
         # 轉為 AlignmentResult 列表
         aligned = []
         for item in result:
-            aligned.append(AlignmentResult(
-                text=item.text,
-                start_time=item.start_time,
-                end_time=item.end_time,
-            ))
+            aligned.append(
+                AlignmentResult(
+                    text=item.text,
+                    start_time=item.start_time,
+                    end_time=item.end_time,
+                )
+            )
         return aligned
 
     def align_sentences(
